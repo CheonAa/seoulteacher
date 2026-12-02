@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
-import { syncBillings } from '@/lib/billingSync';
+import { getUtcDayBounds, normalizeToUtcNoon } from '@/lib/attendanceDate';
+import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -50,7 +51,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             return NextResponse.json({ error: '필수 항목을 모두 입력해주세요.' }, { status: 400 });
         }
 
-        // Find existing attendance to compare status
         const existingAttendance = await prisma.attendance.findUnique({
             where: { id },
             include: { enrollment: true }
@@ -66,65 +66,42 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         });
 
         const role = session.user.role;
+        const isAllowed =
+            role === 'OWNER' ||
+            role === 'ADMIN' ||
+            existingAttendance.creatorId === currentUser?.id ||
+            (role === 'INSTRUCTOR' && existingAttendance.enrollment.instructorId === currentUser?.id);
 
-        // Authorization Rule: OWNER can edit anything. ADMIN/INSTRUCTOR can only edit their own creations.
-        if (role !== 'OWNER' && existingAttendance.creatorId !== currentUser?.id) {
-            return NextResponse.json({ error: '본인이 등록한 출결 기록만 수정할 수 있습니다.' }, { status: 403 });
+        if (!isAllowed) {
+            return NextResponse.json({ error: '해당 출결 기록을 수정할 권한이 없습니다.' }, { status: 403 });
         }
 
-        const oldStatus = existingAttendance.status;
-        const targetDate = new Date(date);
+        const { ymd, date: targetDate } = normalizeToUtcNoon(date);
+        const { start: dayStart, end: dayEnd } = getUtcDayBounds(ymd);
 
         await prisma.$transaction(async (tx) => {
-            // Update attendance record
+            // 동일 일자 중복 방어
+            await tx.attendance.deleteMany({
+                where: {
+                    enrollmentId,
+                    date: { gte: dayStart, lte: dayEnd },
+                    NOT: { id }
+                }
+            });
+
             await tx.attendance.update({
                 where: { id },
                 data: {
                     enrollmentId,
                     date: targetDate,
-                    status
+                    status: status === 'SICK' ? 'EXCUSED' : status
                 }
             });
-
-            // Logically handle the side effects to Billing if the status changes between PRESENT and others
-            if (oldStatus !== status) {
-                // Find corresponding billing for the month
-                const year = targetDate.getFullYear();
-                const month = targetDate.getMonth() + 1;
-
-                const billing = await tx.monthlyBilling.findFirst({
-                    where: {
-                        enrollmentId: existingAttendance.enrollmentId,
-                        year,
-                        month
-                    }
-                });
-
-                if (billing) {
-                    let attendedDelta = 0;
-                    if (oldStatus === 'PRESENT' && status !== 'PRESENT') {
-                        attendedDelta = -1; // Removed a present mark
-                    } else if (oldStatus !== 'PRESENT' && status === 'PRESENT') {
-                        attendedDelta = 1; // Added a present mark
-                    }
-
-                    if (attendedDelta !== 0) {
-                        const newAttended = Math.max(0, billing.attendedSessions + attendedDelta);
-
-                        await tx.monthlyBilling.update({
-                            where: { id: billing.id },
-                            data: {
-                                attendedSessions: newAttended,
-                            }
-                        });
-
-                        await syncBillings(tx, existingAttendance.enrollmentId, year, month);
-                    }
-                }
-            }
         });
 
-        return NextResponse.json({ message: '출결 수정 완료' });
+        await syncStudentDepositsAndBillings(existingAttendance.enrollment.studentId);
+
+        return NextResponse.json({ message: '출결 수정 완료', ymd });
     } catch (error) {
         console.error('Update Attendance Error:', error);
         return NextResponse.json({ error: '출결 수정 중 오류가 발생했습니다.' }, { status: 500 });
@@ -140,7 +117,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         }
 
         const attendance = await prisma.attendance.findUnique({
-            where: { id }
+            where: { id },
+            include: { enrollment: true }
         });
 
         if (!attendance) {
@@ -153,45 +131,21 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         });
 
         const role = session.user.role;
+        const isAllowed =
+            role === 'OWNER' ||
+            role === 'ADMIN' ||
+            attendance.creatorId === currentUser?.id ||
+            (role === 'INSTRUCTOR' && attendance.enrollment.instructorId === currentUser?.id);
 
-        // Authorization Rule: OWNER can delete anything. ADMIN/INSTRUCTOR can only delete their own creations.
-        if (role !== 'OWNER' && attendance.creatorId !== currentUser?.id) {
-            return NextResponse.json({ error: '본인이 등록한 출결 기록만 삭제할 수 있습니다.' }, { status: 403 });
+        if (!isAllowed) {
+            return NextResponse.json({ error: '해당 출결 기록을 삭제할 권한이 없습니다.' }, { status: 403 });
         }
 
-        await prisma.$transaction(async (tx) => {
-            // Logically handle the side effects to Billing
-            if (attendance.status === 'PRESENT') {
-                const targetDate = new Date(attendance.date);
-                const year = targetDate.getFullYear();
-                const month = targetDate.getMonth() + 1;
-
-                const billing = await tx.monthlyBilling.findFirst({
-                    where: {
-                        enrollmentId: attendance.enrollmentId,
-                        year,
-                        month
-                    }
-                });
-
-                if (billing && billing.attendedSessions > 0) {
-                    const newAttended = billing.attendedSessions - 1;
-
-                    await tx.monthlyBilling.update({
-                        where: { id: billing.id },
-                        data: {
-                            attendedSessions: newAttended,
-                        }
-                    });
-
-                    await syncBillings(tx, attendance.enrollmentId, year, month);
-                }
-            }
-
-            await tx.attendance.delete({
-                where: { id }
-            });
+        await prisma.attendance.delete({
+            where: { id }
         });
+
+        await syncStudentDepositsAndBillings(attendance.enrollment.studentId);
 
         return NextResponse.json({ message: '출결 기록이 삭제되었습니다.' });
     } catch (error) {

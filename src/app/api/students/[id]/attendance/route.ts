@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
+import { getUtcMonthBounds } from '@/lib/attendanceDate';
 
 export async function GET(
     request: Request,
@@ -24,8 +25,7 @@ export async function GET(
         if (yearParam && monthParam) {
             const year = parseInt(yearParam);
             const month = parseInt(monthParam);
-            const startDate = new Date(year, month - 1, 1);
-            const endDate = new Date(year, month, 0, 23, 59, 59, 999);
+            const { start: startDate, end: endDate } = getUtcMonthBounds(year, month);
 
             dateFilter = {
                 date: {

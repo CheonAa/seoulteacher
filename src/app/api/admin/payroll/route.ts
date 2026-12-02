@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { checkServerMenuAccess } from "@/lib/menuConfigServer";
+import { getUtcMonthBounds } from "@/lib/attendanceDate";
 
 export async function GET(req: Request) {
     try {
@@ -28,8 +29,7 @@ export async function GET(req: Request) {
         });
 
         // Fetch attendances for the given month to calculate tuition
-        const startDate = new Date(year, month - 1, 1);
-        const endDate = new Date(year, month, 0, 23, 59, 59, 999);
+        const { start: startDate, end: endDate } = getUtcMonthBounds(year, month);
 
         const attendances = await prisma.attendance.findMany({
             where: {

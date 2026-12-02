@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
-import { syncBillings } from '@/lib/billingSync';
+import { getUtcDayBounds, normalizeToUtcNoon } from '@/lib/attendanceDate';
+import { syncMultipleStudentsDepositsAndBillings } from '@/lib/depositBillingSync';
 
 export async function POST(req: Request) {
     try {
@@ -17,15 +18,14 @@ export async function POST(req: Request) {
         }
 
         const body = await req.json();
-        // Expecting { date: "ISO string", records: [{ enrollmentId, status }] }
-        const { date, records } = body;
+        const rawDate = body.date;
+        const records: { enrollmentId: string; status: string }[] = Array.isArray(body.records)
+            ? body.records
+            : body.enrollmentId && body.status !== undefined
+            ? [{ enrollmentId: body.enrollmentId, status: body.status }]
+            : [];
 
-        // Fallback for older singular payload (just in case)
-        if (body.enrollmentId && body.status && !records) {
-            // Existing logic
-        }
-
-        if (!date || !records || !Array.isArray(records) || records.length === 0) {
+        if (!rawDate || records.length === 0) {
             return NextResponse.json({ error: '필수 항목이 누락되었습니다.' }, { status: 400 });
         }
 
@@ -34,85 +34,78 @@ export async function POST(req: Request) {
             select: { id: true }
         });
 
-        const attendanceDate = new Date(date);
-        const targetYear = attendanceDate.getFullYear();
-        const targetMonth = attendanceDate.getMonth() + 1;
+        const { ymd, date: normalizedDate } = normalizeToUtcNoon(rawDate);
+        const { start: dayStart, end: dayEnd } = getUtcDayBounds(ymd);
 
-        const affectedEnrollmentIds = new Set<string>();
-
-        // Processing records in bulk sequentially (or using transaction)
-        await prisma.$transaction(async (tx) => {
-            for (const record of records) {
-                const enrollment = await tx.enrollment.findUnique({
-                    where: { id: record.enrollmentId }
-                });
-
-                if (!enrollment) continue;
-
-                // 강사일 경우, 본인의 학생인지 검증
-                if (role === 'INSTRUCTOR' && enrollment.instructorId !== currentUser?.id) {
-                    throw new Error(`Unauthorized enrollment access: ${record.enrollmentId}`);
-                }
-
-                // 출석 기록 생성
-                await tx.attendance.create({
-                    data: {
-                        enrollmentId: record.enrollmentId,
-                        date: attendanceDate,
-                        status: record.status,
-                        method: 'MANUAL',
-                        creatorId: currentUser?.id
-                    }
-                });
-
-                // 출석(PRESENT)인 경우에만 카운트 차감/업데이트
-                if (record.status === 'PRESENT') {
-                    const billing = await tx.monthlyBilling.findFirst({
-                        where: {
-                            enrollmentId: enrollment.id,
-                            year: targetYear,
-                            month: targetMonth
-                        }
-                    });
-
-                    if (!billing) {
-                        await tx.monthlyBilling.create({
-                            data: {
-                                enrollmentId: enrollment.id,
-                                year: targetYear,
-                                month: targetMonth,
-                                targetSessions: 0,
-                                attendedSessions: 1,
-                                carryOverSessions: 0,
-                            }
-                        });
-                    } else {
-                        await tx.monthlyBilling.update({
-                            where: { id: billing.id },
-                            data: {
-                                attendedSessions: billing.attendedSessions + 1,
-                            }
-                        });
-                    }
-
-                    affectedEnrollmentIds.add(enrollment.id);
-                }
-            }
-        }, {
-            maxWait: 5000, // 기본 2000ms 보다 길게 설정
-            timeout: 10000, // 기본 5000ms 보다 길게 10초로 설정
+        const enrollmentIds = [...new Set(records.map((r) => r.enrollmentId).filter(Boolean))];
+        const enrollments = await prisma.enrollment.findMany({
+            where: { id: { in: enrollmentIds } },
+            select: { id: true, studentId: true, instructorId: true }
         });
+        const enrollmentMap = new Map(enrollments.map((e) => [e.id, e]));
 
-        // Sync the billings forward after the main transaction is closed, to avoid timeouts
-        for (const enrollmentId of affectedEnrollmentIds) {
-            await prisma.$transaction(async (tx) => {
-                await syncBillings(tx, enrollmentId, targetYear, targetMonth);
-            });
+        for (const enr of enrollments) {
+            if (role === 'INSTRUCTOR' && enr.instructorId !== currentUser?.id) {
+                return NextResponse.json(
+                    { error: '본인 담당 수강생의 출결만 입력할 수 있습니다.' },
+                    { status: 403 }
+                );
+            }
         }
 
-        return NextResponse.json({ message: '일괄 출결 등록 완료' });
+        const validEnrollmentIds: string[] = [];
+        const affectedStudentIds = new Set<string>();
+        const rowsToCreate: {
+            enrollmentId: string;
+            date: Date;
+            status: string;
+            method: string;
+            creatorId: string | null;
+        }[] = [];
+
+        for (const rec of records) {
+            const enr = enrollmentMap.get(rec.enrollmentId);
+            if (!enr) continue;
+            validEnrollmentIds.push(enr.id);
+            affectedStudentIds.add(enr.studentId);
+
+            if (rec.status && rec.status !== 'NONE') {
+                rowsToCreate.push({
+                    enrollmentId: enr.id,
+                    date: normalizedDate,
+                    status: rec.status === 'SICK' ? 'EXCUSED' : rec.status,
+                    method: 'MANUAL',
+                    creatorId: currentUser?.id || null
+                });
+            }
+        }
+
+        if (validEnrollmentIds.length > 0) {
+            await prisma.$transaction(async (tx) => {
+                // 하루 단위 1건 보장: 해당 날짜(YYYY-MM-DD)에 기존 기록이 있으면 교체
+                await tx.attendance.deleteMany({
+                    where: {
+                        enrollmentId: { in: validEnrollmentIds },
+                        date: { gte: dayStart, lte: dayEnd }
+                    }
+                });
+
+                if (rowsToCreate.length > 0) {
+                    await tx.attendance.createMany({
+                        data: rowsToCreate
+                    });
+                }
+            });
+
+            await syncMultipleStudentsDepositsAndBillings([...affectedStudentIds]);
+        }
+
+        return NextResponse.json({ message: '하루 단위 출결 저장 완료', ymd });
     } catch (error: any) {
         console.error('Manual Attendance Error:', error);
-        return NextResponse.json({ error: error.message || '출결 등록 중 오류가 발생했습니다.' }, { status: 500 });
+        return NextResponse.json(
+            { error: error.message || '출결 등록 중 오류가 발생했습니다.' },
+            { status: 500 }
+        );
     }
 }

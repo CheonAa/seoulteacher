@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
-import { syncBillings } from "@/lib/billingSync";
+import { getUtcDayBounds, normalizeToUtcNoon } from "@/lib/attendanceDate";
+import { syncStudentDepositsAndBillings } from "@/lib/depositBillingSync";
 
 export async function GET(req: Request) {
     const session = await getServerSession(authOptions);
@@ -79,15 +80,15 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "해당 학생의 수강 정보가 아닙니다." }, { status: 400 });
         }
 
-        // 오늘 이미 동일 과목의 출석(PRESENT/EXCUSED)이 있는지 확인 (중복 스캔 방지)
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        const { ymd, date: todayUtcNoon } = normalizeToUtcNoon(new Date());
+        const { start: dayStart, end: dayEnd } = getUtcDayBounds(ymd);
 
         const existingAttendance = await prisma.attendance.findFirst({
             where: {
                 enrollmentId,
                 date: {
-                    gte: today
+                    gte: dayStart,
+                    lte: dayEnd
                 },
                 status: {
                     in: ["PRESENT", "EXCUSED"]
@@ -100,50 +101,24 @@ export async function POST(req: Request) {
         }
 
         await prisma.$transaction(async (tx) => {
-            // Add Attendance record
+            await tx.attendance.deleteMany({
+                where: {
+                    enrollmentId,
+                    date: { gte: dayStart, lte: dayEnd }
+                }
+            });
+
             await tx.attendance.create({
                 data: {
                     enrollmentId,
+                    date: todayUtcNoon,
                     status: "PRESENT",
                     method: "QR_SCAN",
                 }
             });
-
-            // Update MonthlyBilling if exists
-            const now = new Date();
-            const currentYear = now.getFullYear();
-            const currentMonth = now.getMonth() + 1;
-
-            const currentBilling = await tx.monthlyBilling.findFirst({
-                where: {
-                    enrollmentId,
-                    year: currentYear,
-                    month: currentMonth
-                }
-            });
-
-            if (!currentBilling) {
-                await tx.monthlyBilling.create({
-                    data: {
-                        enrollmentId,
-                        year: currentYear,
-                        month: currentMonth,
-                        targetSessions: 0,
-                        attendedSessions: 1,
-                        carryOverSessions: 0,
-                    }
-                });
-            } else {
-                await tx.monthlyBilling.update({
-                    where: { id: currentBilling.id },
-                    data: {
-                        attendedSessions: currentBilling.attendedSessions + 1,
-                    }
-                });
-            }
-
-            await syncBillings(tx, enrollmentId, currentYear, currentMonth);
         });
+
+        await syncStudentDepositsAndBillings(student.id);
 
         return NextResponse.json({
             success: true,

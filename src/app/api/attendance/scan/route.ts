@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { syncBillings } from '@/lib/billingSync';
+import { getUtcDayBounds, normalizeToUtcNoon } from '@/lib/attendanceDate';
+import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
 
 export async function POST(req: Request) {
     try {
@@ -19,21 +20,20 @@ export async function POST(req: Request) {
         const activeEnrollments = student.enrollments.filter((e: any) => e.status === 'ACTIVE');
         if (activeEnrollments.length === 0) return NextResponse.json({ error: '활성화된 수강 과목이 없습니다.' }, { status: 400 });
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const tomorrow = new Date(today);
-        tomorrow.setDate(tomorrow.getDate() + 1);
+        const { ymd, date: todayUtcNoon, year: currentYear, month: currentMonth } = normalizeToUtcNoon(new Date());
+        const { start: dayStart, end: dayEnd } = getUtcDayBounds(ymd);
 
-        // 활성화된 첫 번째 수강과목에 대해서 일단 출석 처리
         const enrollment = activeEnrollments[0];
 
-        // 오늘 이미 출석했는지 확인
         const existing = await prisma.attendance.findFirst({
             where: {
                 enrollmentId: enrollment.id,
                 date: {
-                    gte: today,
-                    lt: tomorrow
+                    gte: dayStart,
+                    lte: dayEnd
+                },
+                status: {
+                    in: ['PRESENT', 'EXCUSED']
                 }
             }
         });
@@ -42,58 +42,40 @@ export async function POST(req: Request) {
             return NextResponse.json({ message: '오늘은 이미 출석 처리되었습니다.', student }, { status: 200 });
         }
 
-        const billing = await prisma.$transaction(async (tx) => {
-            // 출석 생성
+        await prisma.$transaction(async (tx) => {
+            await tx.attendance.deleteMany({
+                where: {
+                    enrollmentId: enrollment.id,
+                    date: { gte: dayStart, lte: dayEnd }
+                }
+            });
+
             await tx.attendance.create({
                 data: {
                     enrollmentId: enrollment.id,
+                    date: todayUtcNoon,
                     method: 'QR_SCAN',
                     status: 'PRESENT',
                 }
             });
-
-            // 이번 달 청구/이월 세션 업데이트
-            const currentYear = today.getFullYear();
-            const currentMonth = today.getMonth() + 1;
-
-            let b = await tx.monthlyBilling.findFirst({
-                where: {
-                    enrollmentId: enrollment.id,
-                    year: currentYear,
-                    month: currentMonth
-                }
-            });
-
-            if (!b) {
-                b = await tx.monthlyBilling.create({
-                    data: {
-                        enrollmentId: enrollment.id,
-                        year: currentYear,
-                        month: currentMonth,
-                        targetSessions: 0,
-                        attendedSessions: 1,
-                        carryOverSessions: 0,
-                    }
-                });
-            } else {
-                b = await tx.monthlyBilling.update({
-                    where: { id: b.id },
-                    data: {
-                        attendedSessions: b.attendedSessions + 1,
-                    }
-                });
-            }
-
-            await syncBillings(tx, enrollment.id, currentYear, currentMonth);
-            
-            // Re-fetch b after sync to get updated carryOver and target sessions
-            return await tx.monthlyBilling.findUniqueOrThrow({ where: { id: b.id }});
         });
 
-        const isLastSession = billing.attendedSessions >= billing.targetSessions;
+        await syncStudentDepositsAndBillings(student.id);
+
+        const billing = await prisma.monthlyBilling.findFirst({
+            where: {
+                enrollmentId: enrollment.id,
+                year: currentYear,
+                month: currentMonth
+            }
+        });
+
+        const attended = billing?.attendedSessions ?? 1;
+        const target = billing?.targetSessions ?? enrollment.targetSessionsMonth ?? 8;
+        const isLastSession = target > 0 && attended >= target;
 
         return NextResponse.json({
-            message: `${student.name} 학생 출석이 완료되었습니다! (이번 달 ${billing.attendedSessions}회 / 목표 ${billing.targetSessions}회)${isLastSession ? ' - 목표 횟수에 도달했습니다!' : ''}`,
+            message: `${student.name} 학생 출석이 완료되었습니다! (이번 달 ${attended}회 / 목표 ${target}회)${isLastSession ? ' - 목표 횟수에 도달했습니다!' : ''}`,
             student,
             billing
         });
