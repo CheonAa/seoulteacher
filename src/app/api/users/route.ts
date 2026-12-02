@@ -3,12 +3,17 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
+import { checkServerMenuAccess } from "@/lib/menuConfigServer";
 
 export async function GET() {
     try {
         const session = await getServerSession(authOptions);
 
-        if (!session || session.user.role !== "OWNER") {
+        const canAccess =
+            session?.user?.role === "OWNER" ||
+            (await checkServerMenuAccess("users", session?.user?.role));
+
+        if (!session || !canAccess) {
             return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
         }
 

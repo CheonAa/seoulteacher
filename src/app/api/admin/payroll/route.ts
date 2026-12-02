@@ -2,11 +2,18 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { checkServerMenuAccess } from "@/lib/menuConfigServer";
 
 export async function GET(req: Request) {
     try {
         const session = await getServerSession(authOptions);
-        if (!session || (session.user.role !== "OWNER" && session.user.role !== "INSTRUCTOR")) {
+        const role = session?.user?.role;
+        const canAccess =
+            role === "OWNER" ||
+            role === "INSTRUCTOR" ||
+            (await checkServerMenuAccess("owner_payroll", role));
+
+        if (!session || !canAccess) {
             return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
         }
 

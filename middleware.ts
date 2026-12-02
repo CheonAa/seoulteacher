@@ -10,23 +10,20 @@ export default withAuth(
         const isPublicNotice = path === "/admin/notices" || 
             (/^\/admin\/notices\/[^\/]+$/.test(path) && path !== "/admin/notices/new");
 
-        // Owner 영역
-        if (path.startsWith("/owner") && role !== "OWNER") {
+        const isStaff = role === "OWNER" || role === "ADMIN" || role === "INSTRUCTOR";
+
+        // 시스템 설정 및 대표원장 전용 대시보드(/owner 루트)는 OWNER 전용 유지
+        if ((path === "/owner" || path.startsWith("/owner/settings")) && role !== "OWNER") {
             return NextResponse.redirect(new URL("/unauthorized", req.url));
         }
 
-        // Admin 강사 관리 영역 (Owner 전용)
-        if (path.startsWith("/admin/instructors") && role !== "OWNER") {
+        // 그 외 /owner 하위(사용자 관리, 전체 급여 정산 등) 및 /admin, /instructor 영역은
+        // 대표원장이 좌측 메뉴 권한을 부여한 스태프(OWNER, ADMIN, INSTRUCTOR)가 접근 가능
+        if ((path.startsWith("/owner") || path.startsWith("/instructor")) && !isStaff) {
             return NextResponse.redirect(new URL("/unauthorized", req.url));
         }
 
-        // Admin 공통 영역 (Owner, Admin, Instructor 접근 가능 - 단, 공지사항 조회 페이지는 제외)
-        if (!isPublicNotice && path.startsWith("/admin") && role !== "ADMIN" && role !== "OWNER" && role !== "INSTRUCTOR") {
-            return NextResponse.redirect(new URL("/unauthorized", req.url));
-        }
-
-        // Instructor 영역 (Owner도 접근 가능)
-        if (path.startsWith("/instructor") && role !== "INSTRUCTOR" && role !== "OWNER") {
+        if (!isPublicNotice && path.startsWith("/admin") && !isStaff) {
             return NextResponse.redirect(new URL("/unauthorized", req.url));
         }
 
@@ -41,7 +38,6 @@ export default withAuth(
         callbacks: {
             authorized: ({ token, req }) => {
                 const path = req.nextUrl.pathname;
-                // 공지사항 목록 및 상세 조회(/admin/notices/new 제외)는 토큰(로그인) 없이도 허용
                 const isPublicNotice = path === "/admin/notices" || 
                     (/^\/admin\/notices\/[^\/]+$/.test(path) && path !== "/admin/notices/new");
                 

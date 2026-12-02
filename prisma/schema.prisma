@@ -50,13 +50,14 @@ model InstructorProfile {
 }
 
 model Student {
-  id      String  @id @default(uuid())
-  name    String
-  gender  String? // M / F
-  school  String?
-  grade   String? // 10, 11, 12 ...
-  phone   String?
-  qrToken String  @unique @default(uuid()) // 고유 QR 코드 토큰
+  id          String  @id @default(uuid())
+  name        String
+  englishName String?
+  gender      String? // M / F
+  school      String?
+  grade       String? // 10, 11, 12 ...
+  phone       String?
+  qrToken     String  @unique @default(uuid()) // 고유 QR 코드 토큰
 
   userId            String?            @unique // 학생 로그인 계정 연결
   user              User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -67,6 +68,7 @@ model Student {
   parents        Parent[] // 학생 1명당 여러 학부모 정보 등록 가능
   consultations  Consultation[]
   depositRecords DepositRecord[]
+  aliases        StudentAlias[]
 
   shuttleStatus   String? @default("NOT_BOARDING") // BOARDING, NOT_BOARDING
   shuttleLocation String? // 차량 탑승지 (ex: Royal City R5)
@@ -132,8 +134,9 @@ model MonthlyBilling {
   attendedSessions  Int // 실제 출석 횟수
   carryOverSessions Int // 이월 회차 (목표 - 출석)
 
-  isPaid Boolean   @default(false)
-  paidAt DateTime?
+  paidAmount Int       @default(0) // 입금 매칭된 수납 금액 (VND)
+  isPaid     Boolean   @default(false)
+  paidAt     DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -170,9 +173,10 @@ model Parent {
   studentId String
   student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
-  name     String
-  phone    String
-  relation String? // Mother, Father, Grandparent, etc. (모, 부, 조부모 등)
+  name        String
+  englishName String?
+  phone       String
+  relation    String? // Mother, Father, Grandparent, etc. (모, 부, 조부모 등)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -351,6 +355,21 @@ model DepositRecord {
   instructor           User?    @relation(fields: [instructorId], references: [id], onDelete: SetNull)
   reconciliationStatus String   @default("입금확인") // 대사 결과: "입금확인", "미확인"
 
+  isManual             Boolean  @default(false) // true: 현금/외부이체 수동 저장, false: 은행 엑셀
+  splitJson            String?  @db.Text // 합산 분할 매칭 내역 JSON
+  billingYear          Int?     // 귀속 청구 연도
+  billingMonth         Int?     // 귀속 청구 월
+
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
+}
+
+model StudentAlias {
+  id        String   @id @default(uuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  aliasName String   // 입금자명 / 통장 적요 별칭 매칭 키워드
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, aliasName])
 }

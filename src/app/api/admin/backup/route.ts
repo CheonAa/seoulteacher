@@ -124,7 +124,8 @@ export async function POST(req: Request) {
                 lectureAttachments: await prisma.lectureAttachment.findMany(),
                 courseEnrollments: await prisma.courseEnrollment.findMany(),
                 studentLectureProgresses: await prisma.studentLectureProgress.findMany(),
-                depositRecords: await prisma.depositRecord.findMany()
+                depositRecords: await prisma.depositRecord.findMany(),
+                studentAliases: await prisma.studentAlias.findMany()
             };
         };
 

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Save, Image as ImageIcon, Building2, Link as LinkIcon, Phone } from "lucide-react";
 import { useRouter } from "next/navigation";
 import BackupRestoreSection from "./BackupRestoreSection";
+import SidebarMenuSettingsSection from "@/components/SidebarMenuSettingsSection";
 
 export default function OwnerSettingsPage() {
     const router = useRouter();
@@ -33,10 +34,18 @@ export default function OwnerSettingsPage() {
                 if (res.ok) {
                     const data = await res.json();
 
-                    // Merge fetched data with default state
+                    // Merge only known setting keys so we never overwrite SIDEBAR_MENU_CONFIG
                     setSettings(prev => ({
-                        ...prev,
-                        ...data
+                        SYSTEM_LOGO: data.SYSTEM_LOGO ?? prev.SYSTEM_LOGO,
+                        DASHBOARD_LOGO: data.DASHBOARD_LOGO ?? prev.DASHBOARD_LOGO,
+                        COMPANY_NAME: data.COMPANY_NAME ?? prev.COMPANY_NAME,
+                        REPRESENTATIVE_NAME: data.REPRESENTATIVE_NAME ?? prev.REPRESENTATIVE_NAME,
+                        COMPANY_REG_NO: data.COMPANY_REG_NO ?? prev.COMPANY_REG_NO,
+                        COMPANY_ADDRESS: data.COMPANY_ADDRESS ?? prev.COMPANY_ADDRESS,
+                        COMPANY_PHONE: data.COMPANY_PHONE ?? prev.COMPANY_PHONE,
+                        SITE_NAME: data.SITE_NAME ?? prev.SITE_NAME,
+                        SNS_NAME: data.SNS_NAME ?? prev.SNS_NAME,
+                        CONSULT_LINK: data.CONSULT_LINK ?? prev.CONSULT_LINK,
                     }));
                 }
             } catch (error) {
@@ -129,12 +138,15 @@ export default function OwnerSettingsPage() {
     }
 
     return (
-        <div className="max-w-4xl mx-auto space-y-6">
+        <div className="max-w-5xl mx-auto space-y-6">
             <div className="flex items-center justify-between">
                 <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                     시스템 및 학원 설정
                 </h1>
             </div>
+
+            {/* Sidebar Menu Visibility & Role Permissions (OWNER Mode) */}
+            <SidebarMenuSettingsSection />
 
             {message && (
                 <div className={`p-4 rounded-md text-sm font-medium ${message.type === 'success' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>

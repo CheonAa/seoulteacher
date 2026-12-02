@@ -10,15 +10,23 @@ import {
     CreditCard,
     LogOut,
     Menu,
-    X,
     Settings,
     Bus,
     Megaphone,
     ScanLine,
-    BookOpen
+    BookOpen,
+    SlidersHorizontal
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import clsx from "clsx";
+import {
+    DEFAULT_MENU_ITEMS,
+    MenuConfigItem,
+    MenuKey,
+    SIDEBAR_CONFIG_SETTING_KEY,
+    isMenuAllowedForRole,
+    parseSidebarMenuConfig
+} from "@/lib/menuConfig";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
     const { data: session, status } = useSession();
@@ -28,22 +36,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // System Settings State
     const [dashboardLogoUrl, setDashboardLogoUrl] = useState<string | null>(null);
     const [siteName, setSiteName] = useState<string>("SeoulTeacher");
+    const [menuConfig, setMenuConfig] = useState<MenuConfigItem[]>(DEFAULT_MENU_ITEMS);
+
+    const loadSettings = useCallback(async () => {
+        try {
+            const res = await fetch("/api/settings", { cache: "no-store" });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.DASHBOARD_LOGO !== undefined) setDashboardLogoUrl(data.DASHBOARD_LOGO || null);
+                if (data.SITE_NAME) setSiteName(data.SITE_NAME);
+                setMenuConfig(parseSidebarMenuConfig(data[SIDEBAR_CONFIG_SETTING_KEY]));
+            }
+        } catch (err) {
+            console.error("Failed to load layout settings", err);
+        }
+    }, []);
 
     useEffect(() => {
-        const loadSettings = async () => {
-            try {
-                const res = await fetch("/api/settings");
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.DASHBOARD_LOGO) setDashboardLogoUrl(data.DASHBOARD_LOGO);
-                    if (data.SITE_NAME) setSiteName(data.SITE_NAME);
-                }
-            } catch (err) {
-                console.error("Failed to load layout settings", err);
-            }
-        };
         loadSettings();
-    }, []);
+        const handleMenuUpdate = () => {
+            loadSettings();
+        };
+        window.addEventListener("sidebar-config-updated", handleMenuUpdate);
+        return () => window.removeEventListener("sidebar-config-updated", handleMenuUpdate);
+    }, [loadSettings]);
 
     if (status === "loading") {
         return <div className="h-screen w-full flex items-center justify-center text-blue-900">로딩 중...</div>;
@@ -51,24 +67,47 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
     const role = session?.user?.role || "GUEST";
 
-    const navigation = [
-        { name: "대시보드", href: role === "STUDENT" ? "/student/courses" : `/${role.toLowerCase()}`, icon: LayoutDashboard, roles: ["OWNER", "ADMIN", "INSTRUCTOR", "STUDENT"] },
-        { name: "나의 강의실", href: "/student/courses", icon: BookOpen, roles: ["STUDENT"] },
-        { name: "온라인 과정 관리", href: "/admin/courses", icon: BookOpen, roles: ["OWNER", "ADMIN", "INSTRUCTOR"] },
-        { name: "사용자 관리", href: "/owner/users", icon: Users, roles: ["OWNER"] },
-        { name: "공지사항", href: "/admin/notices", icon: Megaphone, roles: ["OWNER", "ADMIN", "INSTRUCTOR"] },
-        { name: "학생 관리", href: "/admin/students", icon: Users, roles: ["OWNER", "ADMIN", "INSTRUCTOR"] },
-        { name: "출결 대시보드", href: "/admin/attendance", icon: CalendarCheck, roles: ["OWNER", "ADMIN", "INSTRUCTOR"] },
-        { name: "수강료 관리", href: "/admin/billing", icon: CreditCard, roles: ["OWNER", "ADMIN"] },
-        { name: "강사 관리", href: "/admin/instructors", icon: Users, roles: ["OWNER"] },
-        { name: "전체 급여 정산", href: "/owner/payroll", icon: CreditCard, roles: ["OWNER"] },
-        { name: "급여 명세서", href: "/instructor/payroll", icon: CreditCard, roles: ["INSTRUCTOR"] },
-        { name: "QR 출석 스캐너", href: "/scanner", icon: ScanLine, roles: ["OWNER", "ADMIN", "INSTRUCTOR"] },
-        { name: "차량 시간표", href: "/shuttles", icon: Bus, roles: ["OWNER", "ADMIN", "INSTRUCTOR"] },
-        { name: "시스템 설정", href: "/owner/settings", icon: Settings, roles: ["OWNER"] },
+    const navigation: {
+        key?: MenuKey;
+        name: string;
+        href: string;
+        icon: any;
+        studentOnly?: boolean;
+    }[] = [
+        {
+            key: "dashboard",
+            name: "대시보드",
+            href: role === "STUDENT" ? "/student/courses" : `/${role.toLowerCase()}`,
+            icon: LayoutDashboard
+        },
+        {
+            name: "나의 강의실",
+            href: "/student/courses",
+            icon: BookOpen,
+            studentOnly: true
+        },
+        { key: "courses", name: "온라인 과정 관리", href: "/admin/courses", icon: BookOpen },
+        { key: "users", name: "사용자 관리", href: "/owner/users", icon: Users },
+        { key: "notices", name: "공지사항", href: "/admin/notices", icon: Megaphone },
+        { key: "students", name: "학생 관리", href: "/admin/students", icon: Users },
+        { key: "attendance", name: "출결 대시보드", href: "/admin/attendance", icon: CalendarCheck },
+        { key: "billing", name: "수강료 관리", href: "/admin/billing", icon: CreditCard },
+        { key: "instructors", name: "강사 관리", href: "/admin/instructors", icon: Users },
+        { key: "owner_payroll", name: "전체 급여 정산", href: "/owner/payroll", icon: CreditCard },
+        { key: "instructor_payroll", name: "급여 명세서", href: "/instructor/payroll", icon: CreditCard },
+        { key: "scanner", name: "QR 출석 스캐너", href: "/scanner", icon: ScanLine },
+        { key: "shuttles", name: "차량 시간표", href: "/shuttles", icon: Bus },
+        { key: "settings", name: "시스템 설정", href: "/owner/settings", icon: Settings }
     ];
 
-    const filteredNav = navigation.filter(item => item.roles.includes(role));
+    const filteredNav = navigation.filter((item) => {
+        if (role === "STUDENT") {
+            return item.studentOnly || item.key === "dashboard";
+        }
+        if (item.studentOnly) return false;
+        if (!item.key) return false;
+        return isMenuAllowedForRole(menuConfig, item.key, role);
+    });
 
     return (
         <div className="flex h-screen bg-slate-50 print:h-auto print:block">
@@ -85,11 +124,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <div
                     className={clsx(
                         "print:hidden",
-                        "fixed inset-y-0 left-0 z-30 w-64 bg-blue-900 text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static lg:inset-0",
+                        "fixed inset-y-0 left-0 z-30 w-64 bg-blue-900 text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static lg:inset-0 flex flex-col",
                         isSidebarOpen ? "translate-x-0" : "-translate-x-full"
                     )}
                 >
-                    <div className="flex h-16 items-center px-6 bg-blue-950 font-bold text-xl tracking-tight overflow-hidden">
+                    <div className="flex h-16 shrink-0 items-center px-6 bg-blue-950 font-bold text-xl tracking-tight overflow-hidden">
                         {dashboardLogoUrl ? (
                             /* eslint-disable-next-line @next/next/no-img-element */
                             <img src={dashboardLogoUrl} alt={siteName} className="max-h-12 max-w-full object-contain" />
@@ -98,13 +137,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         )}
                     </div>
 
-                    <nav className="mt-6 px-3 space-y-1">
+                    <nav className="mt-4 px-3 space-y-1 flex-1 overflow-y-auto pb-4">
                         {filteredNav.map((item) => {
-                            const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+                            const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
                             return (
                                 <Link
                                     key={item.name}
                                     href={item.href}
+                                    onClick={() => setIsSidebarOpen(false)}
                                     className={clsx(
                                         "flex items-center px-3 py-2.5 text-sm font-medium rounded-md transition-colors",
                                         isActive
@@ -118,6 +158,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             );
                         })}
                     </nav>
+
+                    {role === "OWNER" && (
+                        <div className="p-3 border-t border-blue-800 bg-blue-950/60 shrink-0">
+                            <Link
+                                href="/owner/settings#menu-config"
+                                onClick={() => setIsSidebarOpen(false)}
+                                className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md bg-blue-800/80 hover:bg-blue-700 text-blue-100 transition-colors border border-blue-700"
+                            >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                                좌측 메뉴 · 권한 설정
+                            </Link>
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -133,7 +186,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             <Menu className="h-6 w-6" />
                         </button>
                     ) : (
-                        /* If no session (public view), show a small home link or empty slot */
                         <Link href="/" className="text-sm font-semibold text-blue-900 hover:underline">
                             🏠 홈으로
                         </Link>
