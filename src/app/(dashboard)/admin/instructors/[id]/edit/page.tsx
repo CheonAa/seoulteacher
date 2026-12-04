@@ -3,7 +3,12 @@ import InstructorForm from '../../new/InstructorForm';
 import { UserCog, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '강사 정보 수정 | 관리자 대시보드',
@@ -11,6 +16,15 @@ export const metadata: Metadata = {
 
 export default async function EditInstructorPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+        redirect('/login');
+    }
+
+    const canEdit = await checkServerMenuEditAccess('instructors', session.user.role);
+    if (!canEdit) {
+        redirect('/admin/instructors');
+    }
     const instructor = await prisma.user.findUnique({
         where: { id: id, role: 'INSTRUCTOR' },
         include: {

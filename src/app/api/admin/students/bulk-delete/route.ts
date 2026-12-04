@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function POST(req: Request) {
     try {
@@ -11,9 +12,10 @@ export async function POST(req: Request) {
         }
 
         const role = session.user.role;
+        const canEdit = await checkServerMenuEditAccess('students', role);
         // 강사는 삭제 권한 없음
-        if (role !== 'ADMIN' && role !== 'OWNER') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        if (!canEdit || (role !== 'ADMIN' && role !== 'OWNER')) {
+            return NextResponse.json({ error: '학생 삭제 권한이 없습니다.' }, { status: 403 });
         }
 
         const body = await req.json();

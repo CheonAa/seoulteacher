@@ -3,15 +3,19 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { extractDateYmd } from "@/lib/attendanceDate";
 import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
+import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import { Users } from "lucide-react";
 import StudentTable from "./StudentTable";
 import Link from "next/link";
+
+export const dynamic = "force-dynamic";
 
 export default async function AdminStudentsPage() {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) return null;
 
     const role = session.user.role;
+    const { canEdit } = await getServerMenuPermissions("students", role);
     let studentWhereClause = {};
     let currentUserId = session.user.id;
 
@@ -93,12 +97,14 @@ export default async function AdminStudentsPage() {
                         수강생별 과목·시작일 및 실시간 잔여 회차를 확인합니다.
                     </p>
                 </div>
-                <Link
-                    href="/admin/students/new"
-                    className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
-                >
-                    신규 학생 등록
-                </Link>
+                {canEdit && (
+                    <Link
+                        href="/admin/students/new"
+                        className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
+                    >
+                        신규 학생 등록
+                    </Link>
+                )}
             </div>
 
             <div className="bg-white shadow rounded-lg border border-slate-200 overflow-hidden flex flex-col">
@@ -114,6 +120,7 @@ export default async function AdminStudentsPage() {
                     instructors={instructors}
                     currentUserId={currentUserId}
                     currentUserRole={role}
+                    canEdit={canEdit}
                 />
             </div>
         </div>

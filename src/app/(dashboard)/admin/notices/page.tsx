@@ -3,8 +3,11 @@ import Link from 'next/link';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
+import { getServerMenuPermissions } from '@/lib/menuConfigServer';
 import { Plus, Megaphone, Calendar, Eye, User } from 'lucide-react';
 import { format } from 'date-fns';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '공지사항 | 관리자 대시보드',
@@ -18,7 +21,7 @@ export default async function NoticesPage({
     const sp = await searchParams;
     const session = await getServerSession(authOptions);
     const role = session?.user?.role;
-    const canWrite = role === "OWNER" || role === "ADMIN";
+    const { canEdit: canWrite } = await getServerMenuPermissions('notices', role);
 
     // Pagination
     const pageItemCount = 10;

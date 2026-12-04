@@ -21,7 +21,17 @@ type InstructorData = {
     creatorId: string | null;
 };
 
-export default function InstructorTable({ initialInstructors, currentUserId, currentUserRole }: { initialInstructors: InstructorData[], currentUserId: string, currentUserRole: string }) {
+export default function InstructorTable({
+    initialInstructors,
+    currentUserId,
+    currentUserRole,
+    canEdit = true
+}: {
+    initialInstructors: InstructorData[];
+    currentUserId: string;
+    currentUserRole: string;
+    canEdit?: boolean;
+}) {
     const router = useRouter();
     const [searchTerm, setSearchTerm] = useState("");
 
@@ -129,7 +139,7 @@ export default function InstructorTable({ initialInstructors, currentUserId, cur
                     />
                 </div>
                 <div className="flex items-center gap-2">
-                    {selectedIds.size > 0 && (
+                    {canEdit && selectedIds.size > 0 && (
                         <button
                             onClick={handleBulkDelete}
                             disabled={isBulkDeleting}
@@ -146,42 +156,48 @@ export default function InstructorTable({ initialInstructors, currentUserId, cur
                 <table className="min-w-full divide-y divide-slate-200">
                     <thead className="bg-slate-50">
                         <tr>
-                            <th className="px-4 py-3 text-left w-10">
-                                <input
-                                    type="checkbox"
-                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                                    checked={filteredInstructors.length > 0 && selectedIds.size === filteredInstructors.filter(i => currentUserRole === 'OWNER' || i.creatorId === currentUserId).length && selectedIds.size > 0}
-                                    onChange={toggleSelectAll}
-                                />
-                            </th>
+                            {canEdit && (
+                                <th className="px-4 py-3 text-left w-10">
+                                    <input
+                                        type="checkbox"
+                                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                        checked={filteredInstructors.length > 0 && selectedIds.size === filteredInstructors.filter(i => currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || i.creatorId === currentUserId).length && selectedIds.size > 0}
+                                        onChange={toggleSelectAll}
+                                    />
+                                </th>
+                            )}
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이름 / 이메일</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">수익 비율</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">보험료 공제액</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">계좌 정보 (VND / KRW)</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">담당 수강생 수</th>
-                            <th className="px-6 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">관리</th>
+                            {canEdit && (
+                                <th className="px-6 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">관리</th>
+                            )}
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-slate-200">
                         {filteredInstructors.length === 0 ? (
                             <tr>
-                                <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                                <td colSpan={canEdit ? 7 : 5} className="px-6 py-12 text-center text-slate-500">
                                     {searchTerm ? '검색 결과가 없습니다.' : '등록된 강사가 없습니다.'}
                                 </td>
                             </tr>
                         ) : (
                             filteredInstructors.map((instructor) => (
                                 <tr key={instructor.id} className={`hover:bg-slate-50 transition-colors ${selectedIds.has(instructor.id) ? 'bg-blue-50/50' : ''}`}>
-                                    <td className="px-4 py-4 whitespace-nowrap">
-                                        <input
-                                            type="checkbox"
-                                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
-                                            checked={selectedIds.has(instructor.id)}
-                                            onChange={() => toggleSelectOne(instructor.id)}
-                                            disabled={currentUserRole !== 'OWNER' && instructor.creatorId !== currentUserId}
-                                            title={currentUserRole !== 'OWNER' && instructor.creatorId !== currentUserId ? "본인이 등록한 강사만 삭제할 수 있습니다." : undefined}
-                                        />
-                                    </td>
+                                    {canEdit && (
+                                        <td className="px-4 py-4 whitespace-nowrap">
+                                            <input
+                                                type="checkbox"
+                                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50 cursor-pointer"
+                                                checked={selectedIds.has(instructor.id)}
+                                                onChange={() => toggleSelectOne(instructor.id)}
+                                                disabled={currentUserRole !== 'OWNER' && currentUserRole !== 'ADMIN' && instructor.creatorId !== currentUserId}
+                                                title={currentUserRole !== 'OWNER' && currentUserRole !== 'ADMIN' && instructor.creatorId !== currentUserId ? "본인이 등록한 강사만 삭제할 수 있습니다." : undefined}
+                                            />
+                                        </td>
+                                    )}
                                     <td className="px-6 py-4 whitespace-nowrap">
                                         <div className="text-sm font-medium text-slate-900">{instructor.name}</div>
                                         <div className="text-xs text-slate-500 mt-0.5">{instructor.email}</div>
@@ -209,28 +225,30 @@ export default function InstructorTable({ initialInstructors, currentUserId, cur
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
                                         {instructor._count.enrollments} 명
                                     </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-center">
-                                        <div className="flex items-center justify-center space-x-2">
-                                            {(currentUserRole === 'OWNER' || instructor.id === currentUserId || instructor.creatorId === currentUserId) && (
-                                                <Link
-                                                    href={`/admin/instructors/${instructor.id}/edit`}
-                                                    className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                                    title="수정"
-                                                >
-                                                    <Edit2 className="w-4 h-4" />
-                                                </Link>
-                                            )}
-                                            {(currentUserRole === 'OWNER' || instructor.creatorId === currentUserId) && (
-                                                <button
-                                                    onClick={() => setInstructorToDelete(instructor)}
-                                                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-red-500"
-                                                    title="삭제"
-                                                >
-                                                    <Trash2 className="w-4 h-4" />
-                                                </button>
-                                            )}
-                                        </div>
-                                    </td>
+                                    {canEdit && (
+                                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                                            <div className="flex items-center justify-center space-x-2">
+                                                {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || instructor.id === currentUserId || instructor.creatorId === currentUserId) && (
+                                                    <Link
+                                                        href={`/admin/instructors/${instructor.id}/edit`}
+                                                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        title="수정"
+                                                    >
+                                                        <Edit2 className="w-4 h-4" />
+                                                    </Link>
+                                                )}
+                                                {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || instructor.creatorId === currentUserId) && (
+                                                    <button
+                                                        onClick={() => setInstructorToDelete(instructor)}
+                                                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-red-500"
+                                                        title="삭제"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </td>
+                                    )}
                                 </tr>
                             ))
                         )}

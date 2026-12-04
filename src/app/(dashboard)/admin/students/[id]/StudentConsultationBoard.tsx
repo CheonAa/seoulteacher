@@ -13,7 +13,17 @@ type Consultation = {
     createdAt: string;
 };
 
-export default function StudentConsultationBoard({ studentId, currentUserId, currentUserRole }: { studentId: string, currentUserId: string, currentUserRole: string }) {
+export default function StudentConsultationBoard({
+    studentId,
+    currentUserId,
+    currentUserRole,
+    canEdit = true
+}: {
+    studentId: string;
+    currentUserId: string;
+    currentUserRole: string;
+    canEdit?: boolean;
+}) {
     const [consultations, setConsultations] = useState<Consultation[]>([]);
     const [loading, setLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,49 +113,51 @@ export default function StudentConsultationBoard({ studentId, currentUserId, cur
             </div>
 
             <div className="p-6 flex flex-col md:flex-row gap-8">
-                {/* Left Side: Create Form */}
-                <div className="w-full md:w-1/3 flex flex-col gap-4">
-                    <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-2">
-                        <Plus className="w-4 h-4 text-emerald-600" />
-                        새 상담 내용 남기기
-                    </h3>
-                    
-                    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-medium text-slate-600">상담 일자</label>
-                            <input 
-                                type="date" 
-                                value={newDate}
-                                onChange={(e) => setNewDate(e.target.value)}
-                                className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 bg-white text-black shadow-sm focus:border-blue-500 focus:ring-blue-500"
-                                required
-                            />
-                        </div>
+                {/* Left Side: Create Form (편집 권한이 있을 때만 표시) */}
+                {canEdit && (
+                    <div className="w-full md:w-1/3 flex flex-col gap-4">
+                        <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-2">
+                            <Plus className="w-4 h-4 text-emerald-600" />
+                            새 상담 내용 남기기
+                        </h3>
                         
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-medium text-slate-600">상담 내용</label>
-                            <textarea 
-                                value={newContent}
-                                onChange={(e) => setNewContent(e.target.value)}
-                                placeholder="학부모 혹은 학생과 나눈 상담 내용을 상세히 기록하세요."
-                                rows={6}
-                                className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 bg-white text-black shadow-sm focus:border-blue-500 focus:ring-blue-500 resize-none font-sans"
-                                required
-                            />
-                        </div>
+                        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-slate-600">상담 일자</label>
+                                <input 
+                                    type="date" 
+                                    value={newDate}
+                                    onChange={(e) => setNewDate(e.target.value)}
+                                    className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 bg-white text-black shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                                    required
+                                />
+                            </div>
+                            
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-xs font-medium text-slate-600">상담 내용</label>
+                                <textarea 
+                                    value={newContent}
+                                    onChange={(e) => setNewContent(e.target.value)}
+                                    placeholder="학부모 혹은 학생과 나눈 상담 내용을 상세히 기록하세요."
+                                    rows={6}
+                                    className="w-full px-3 py-2 text-sm rounded-md border border-slate-300 bg-white text-black shadow-sm focus:border-blue-500 focus:ring-blue-500 resize-none font-sans"
+                                    required
+                                />
+                            </div>
 
-                        <button 
-                            type="submit"
-                            disabled={isSubmitting || !newContent.trim()}
-                            className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2 px-4 rounded-md shadow-sm mt-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                        >
-                            <SaveIcon className="w-4 h-4" /> {isSubmitting ? "저장 중..." : "상담 기록 저장"}
-                        </button>
-                    </form>
-                </div>
+                            <button 
+                                type="submit"
+                                disabled={isSubmitting || !newContent.trim()}
+                                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2 px-4 rounded-md shadow-sm mt-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                            >
+                                <SaveIcon className="w-4 h-4" /> {isSubmitting ? "저장 중..." : "상담 기록 저장"}
+                            </button>
+                        </form>
+                    </div>
+                )}
 
                 {/* Right Side: Timeline */}
-                <div className="w-full md:w-2/3 border-t md:border-t-0 md:border-l border-slate-200 pt-6 md:pt-0 md:pl-8">
+                <div className={`w-full ${canEdit ? "md:w-2/3 border-t md:border-t-0 md:border-l border-slate-200 pt-6 md:pt-0 md:pl-8" : ""}`}>
                     <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-6">
                         <Clock className="w-4 h-4 text-slate-500" />
                         이전 상담 기록 ({consultations.length}건)
@@ -173,7 +185,7 @@ export default function StudentConsultationBoard({ studentId, currentUserId, cur
                                                     {c.creatorName}
                                                 </span>
                                             </div>
-                                            {(currentUserRole === 'OWNER' || currentUserId === c.creatorId) && (
+                                            {canEdit && (currentUserRole === 'OWNER' || currentUserId === c.creatorId) && (
                                                 <button
                                                     onClick={() => handleDelete(c.id)}
                                                     className="text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity focus:outline-none"

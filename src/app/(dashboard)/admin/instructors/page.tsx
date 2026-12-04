@@ -1,13 +1,18 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import { Users } from "lucide-react";
 import InstructorTable from "./InstructorTable";
 import Link from "next/link";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminInstructorsPage() {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) return null;
+
+    const { canEdit } = await getServerMenuPermissions("instructors", session.user.role);
 
     const instructors = await prisma.user.findMany({
         where: {
@@ -50,12 +55,14 @@ export default async function AdminInstructorsPage() {
                 <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                     강사 관리
                 </h1>
-                <Link
-                    href="/admin/instructors/new"
-                    className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
-                >
-                    신규 강사 등록
-                </Link>
+                {canEdit && (
+                    <Link
+                        href="/admin/instructors/new"
+                        className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
+                    >
+                        신규 강사 등록
+                    </Link>
+                )}
             </div>
 
             <div className="bg-white shadow rounded-lg border border-slate-200 overflow-hidden flex flex-col">
@@ -70,6 +77,7 @@ export default async function AdminInstructorsPage() {
                     initialInstructors={serializedInstructors}
                     currentUserId={session.user.id}
                     currentUserRole={session.user.role}
+                    canEdit={canEdit}
                 />
             </div>
         </div>

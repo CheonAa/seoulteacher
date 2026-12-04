@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -77,8 +78,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await getServerSession(authOptions);
-        if (!session || (session.user.role !== "OWNER" && session.user.role !== "ADMIN" && session.user.role !== "INSTRUCTOR")) {
-            return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess("courses", session?.user?.role);
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "강좌 수정 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const { id } = await params;
@@ -120,8 +122,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await getServerSession(authOptions);
-        if (!session || (session.user.role !== "OWNER" && session.user.role !== "ADMIN" && session.user.role !== "INSTRUCTOR")) {
-            return NextResponse.json({ error: "삭제 권한이 없습니다." }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess("courses", session?.user?.role);
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "강좌 삭제 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const { id } = await params;

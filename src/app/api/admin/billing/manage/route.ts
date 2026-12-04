@@ -10,6 +10,7 @@ import {
     syncMultipleStudentsDepositsAndBillings,
     syncStudentDepositsAndBillings
 } from '@/lib/depositBillingSync';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 /**
  * POST: 지정한 연도/월에 대해 전체 수강생의 입금 내역 및 출결 회차를 월별 청구서(MonthlyBilling)와 일괄 동기화
@@ -22,8 +23,9 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         const role = session.user.role;
-        if (role !== 'OWNER' && role !== 'ADMIN') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('billing', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '수강료·회차 동기화 편집 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json().catch(() => ({}));
@@ -135,8 +137,9 @@ export async function PATCH(req: Request) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         const role = session.user.role;
-        if (role !== 'OWNER' && role !== 'ADMIN') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('billing', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '수강료·청구 수정 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json();

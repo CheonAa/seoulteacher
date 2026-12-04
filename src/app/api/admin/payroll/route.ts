@@ -2,19 +2,18 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
-import { checkServerMenuAccess } from "@/lib/menuConfigServer";
+import { checkServerMenuAccess, checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 import { getUtcMonthBounds } from "@/lib/attendanceDate";
 
 export async function GET(req: Request) {
     try {
         const session = await getServerSession(authOptions);
         const role = session?.user?.role;
-        const canAccess =
-            role === "OWNER" ||
-            role === "INSTRUCTOR" ||
-            (await checkServerMenuAccess("owner_payroll", role));
+        const canViewAllPayroll = await checkServerMenuAccess("owner_payroll", role);
+        const canViewOwnPayroll =
+            role === "INSTRUCTOR" && (await checkServerMenuAccess("instructor_payroll", role));
 
-        if (!session || !canAccess) {
+        if (!session || (!canViewAllPayroll && !canViewOwnPayroll)) {
             return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
         }
 
@@ -22,9 +21,9 @@ export async function GET(req: Request) {
         const year = parseInt(searchParams.get("year") || String(new Date().getFullYear()));
         const month = parseInt(searchParams.get("month") || String(new Date().getMonth() + 1));
 
-        // Get all instructor profiles
+        // 전체 급여 정산 보기 권한이 있으면 전체 강사 조회, 아니면 본인 명세서만 조회
         const profiles = await prisma.instructorProfile.findMany({
-            where: session.user.role === "INSTRUCTOR" ? { userId: session.user.id } : undefined,
+            where: !canViewAllPayroll && session.user.role === "INSTRUCTOR" ? { userId: session.user.id } : undefined,
             include: { user: true }
         });
 
@@ -111,8 +110,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
     try {
         const session = await getServerSession(authOptions);
-        if (!session || session.user.role !== "OWNER") {
-            return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess("owner_payroll", session?.user?.role);
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "급여 정산 저장 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const body = await req.json();

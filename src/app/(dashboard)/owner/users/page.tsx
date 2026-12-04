@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Plus, Edit2, Trash2, Users } from "lucide-react";
 import UserFormModal from "@/components/users/UserFormModal";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 interface User {
     id: string;
@@ -14,6 +15,8 @@ interface User {
 }
 
 export default function UsersManagementPage() {
+    const { canEdit } = useMenuPermission();
+    const editable = canEdit("users");
     const [users, setUsers] = useState<User[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -160,23 +163,25 @@ export default function UsersManagementPage() {
                         학원 시스템에 접근할 수 있는 원장, 관리자, 강사 계정을 관리합니다.
                     </p>
                 </div>
-                <div className="flex items-center gap-3">
-                    {selectedIds.size > 0 && (
+                {editable && (
+                    <div className="flex items-center gap-3">
+                        {selectedIds.size > 0 && (
+                            <button
+                                onClick={handleBulkDelete}
+                                className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors"
+                            >
+                                <Trash2 className="w-4 h-4 mr-2" />
+                                {selectedIds.size}건 선택 삭제
+                            </button>
+                        )}
                         <button
-                            onClick={handleBulkDelete}
-                            className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors"
+                            onClick={handleCreateClick}
+                            className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                         >
-                            <Trash2 className="w-4 h-4 mr-2" />
-                            {selectedIds.size}건 선택 삭제
+                            <Plus className="w-4 h-4 mr-2" />새 사용자 추가
                         </button>
-                    )}
-                    <button
-                        onClick={handleCreateClick}
-                        className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-                    >
-                        <Plus className="w-4 h-4 mr-2" />새 사용자 추가
-                    </button>
-                </div>
+                    </div>
+                )}
             </div>
 
             {error && (
@@ -190,34 +195,40 @@ export default function UsersManagementPage() {
                     <table className="min-w-full divide-y divide-slate-200">
                         <thead className="bg-slate-50">
                             <tr>
-                                <th scope="col" className="px-6 py-3 text-left w-12">
-                                    <input
-                                        type="checkbox"
-                                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                                        checked={users.length > 0 && selectedIds.size === users.length}
-                                        onChange={toggleSelectAll}
-                                    />
-                                </th>
+                                {editable && (
+                                    <th scope="col" className="px-6 py-3 text-left w-12">
+                                        <input
+                                            type="checkbox"
+                                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                            checked={users.length > 0 && selectedIds.size === users.length}
+                                            onChange={toggleSelectAll}
+                                        />
+                                    </th>
+                                )}
                                 <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이름</th>
                                 <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이메일 (아이디)</th>
                                 <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">역할</th>
                                 <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">시간표 색상</th>
-                                <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">관리</th>
+                                {editable && (
+                                    <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">관리</th>
+                                )}
                             </tr>
                         </thead>
                         <tbody className="bg-white divide-y divide-slate-200">
                             {users.map((user) => (
                                 <tr key={user.id} className={`hover:bg-slate-50 transition-colors ${selectedIds.has(user.id) ? 'bg-blue-50/50' : ''}`}>
-                                    <td className="px-6 py-4 whitespace-nowrap">
-                                        {user.role !== "OWNER" && (
-                                            <input
-                                                type="checkbox"
-                                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                                                checked={selectedIds.has(user.id)}
-                                                onChange={() => toggleSelectOne(user.id)}
-                                            />
-                                        )}
-                                    </td>
+                                    {editable && (
+                                        <td className="px-6 py-4 whitespace-nowrap">
+                                            {user.role !== "OWNER" && (
+                                                <input
+                                                    type="checkbox"
+                                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                                    checked={selectedIds.has(user.id)}
+                                                    onChange={() => toggleSelectOne(user.id)}
+                                                />
+                                            )}
+                                        </td>
+                                    )}
                                     <td className="px-6 py-4 whitespace-nowrap">
                                         <div className="font-medium text-slate-900">{user.name}</div>
                                         <div className="text-xs text-slate-500">가입: {new Date(user.createdAt).toLocaleDateString()}</div>
@@ -239,25 +250,27 @@ export default function UsersManagementPage() {
                                             <span className="text-xs text-slate-500 uppercase">{user.color || '#E2E8F0'}</span>
                                         </div>
                                     </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                        <div className="flex justify-end space-x-3">
-                                            <button
-                                                onClick={() => handleEditClick(user)}
-                                                className="text-indigo-600 hover:text-indigo-900 flex items-center gap-1 bg-indigo-50 px-2 py-1 rounded transition-colors"
-                                            >
-                                                <Edit2 className="w-3 h-3" /> 수정
-                                            </button>
-
-                                            {user.role !== "OWNER" && (
+                                    {editable && (
+                                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                            <div className="flex justify-end space-x-3">
                                                 <button
-                                                    onClick={() => handleDeleteClick(user.id, user.name)}
-                                                    className="text-red-600 hover:text-red-900 flex items-center gap-1 bg-red-50 px-2 py-1 rounded"
+                                                    onClick={() => handleEditClick(user)}
+                                                    className="text-indigo-600 hover:text-indigo-900 flex items-center gap-1 bg-indigo-50 px-2 py-1 rounded transition-colors"
                                                 >
-                                                    <Trash2 className="w-3 h-3" /> 삭제
+                                                    <Edit2 className="w-3 h-3" /> 수정
                                                 </button>
-                                            )}
-                                        </div>
-                                    </td>
+
+                                                {user.role !== "OWNER" && (
+                                                    <button
+                                                        onClick={() => handleDeleteClick(user.id, user.name)}
+                                                        className="text-red-600 hover:text-red-900 flex items-center gap-1 bg-red-50 px-2 py-1 rounded"
+                                                    >
+                                                        <Trash2 className="w-3 h-3" /> 삭제
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </td>
+                                    )}
                                 </tr>
                             ))}
                         </tbody>

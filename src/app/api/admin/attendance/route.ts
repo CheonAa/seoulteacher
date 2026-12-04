@@ -4,6 +4,7 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 import { getUtcDayBounds, normalizeToUtcNoon } from '@/lib/attendanceDate';
 import { syncMultipleStudentsDepositsAndBillings } from '@/lib/depositBillingSync';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function POST(req: Request) {
     try {
@@ -13,8 +14,9 @@ export async function POST(req: Request) {
         }
 
         const role = session.user.role;
-        if (role !== 'ADMIN' && role !== 'OWNER' && role !== 'INSTRUCTOR') {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const canEdit = await checkServerMenuEditAccess('attendance', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '출결 입력·편집 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json();

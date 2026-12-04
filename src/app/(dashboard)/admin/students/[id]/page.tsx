@@ -8,10 +8,13 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { extractDateYmd } from '@/lib/attendanceDate';
 import { computeEnrollmentBillingChain } from '@/lib/depositBillingSync';
+import { getServerMenuPermissions } from '@/lib/menuConfigServer';
 import StudentConsultationBoard from './StudentConsultationBoard';
 import StudentAttendanceCalendar from '@/components/StudentAttendanceCalendar';
 import StudentBillingHistory from './StudentBillingHistory';
 import OwnerEnrollmentBaseEditor from './OwnerEnrollmentBaseEditor';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '학생 상세 정보 | 관리자 대시보드',
@@ -43,6 +46,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth() + 1;
     const role = session.user.role;
+    const { canEdit } = await getServerMenuPermissions('students', role);
     const isOwner = role === 'OWNER';
     const isInstructor = role === 'INSTRUCTOR';
 
@@ -102,7 +106,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                     </div>
                 </div>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
-                    {(role === 'OWNER' || role === 'ADMIN' || student.creatorId === session.user.id || student.enrollments.some(e => e.instructorId === session.user.id)) && (
+                    {canEdit && (role === 'OWNER' || role === 'ADMIN' || student.creatorId === session.user.id || student.enrollments.some(e => e.instructorId === session.user.id)) && (
                         <Link
                             href={`/admin/students/${student.id}/edit`}
                             className="bg-white w-full sm:w-auto text-center px-4 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
@@ -241,7 +245,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                                                     </div>
                                                 )}
 
-                                                {isOwner && (
+                                                {isOwner && canEdit && (
                                                     <OwnerEnrollmentBaseEditor
                                                         enrollmentId={env.id}
                                                         initialStartDate={startDateStr}
@@ -266,6 +270,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                         studentId={student.id}
                         currentUserId={session.user.id}
                         currentUserRole={role}
+                        canEdit={canEdit}
                     />
                 </div>
             </div>

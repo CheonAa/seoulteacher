@@ -4,6 +4,7 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 import { getUtcDayBounds, normalizeToUtcNoon } from '@/lib/attendanceDate';
 import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -66,11 +67,13 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         });
 
         const role = session.user.role;
+        const canEdit = await checkServerMenuEditAccess('attendance', role);
         const isAllowed =
-            role === 'OWNER' ||
-            role === 'ADMIN' ||
-            existingAttendance.creatorId === currentUser?.id ||
-            (role === 'INSTRUCTOR' && existingAttendance.enrollment.instructorId === currentUser?.id);
+            canEdit &&
+            (role === 'OWNER' ||
+                role === 'ADMIN' ||
+                existingAttendance.creatorId === currentUser?.id ||
+                (role === 'INSTRUCTOR' && existingAttendance.enrollment.instructorId === currentUser?.id));
 
         if (!isAllowed) {
             return NextResponse.json({ error: '해당 출결 기록을 수정할 권한이 없습니다.' }, { status: 403 });
@@ -131,11 +134,13 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         });
 
         const role = session.user.role;
+        const canEdit = await checkServerMenuEditAccess('attendance', role);
         const isAllowed =
-            role === 'OWNER' ||
-            role === 'ADMIN' ||
-            attendance.creatorId === currentUser?.id ||
-            (role === 'INSTRUCTOR' && attendance.enrollment.instructorId === currentUser?.id);
+            canEdit &&
+            (role === 'OWNER' ||
+                role === 'ADMIN' ||
+                attendance.creatorId === currentUser?.id ||
+                (role === 'INSTRUCTOR' && attendance.enrollment.instructorId === currentUser?.id));
 
         if (!isAllowed) {
             return NextResponse.json({ error: '해당 출결 기록을 삭제할 권한이 없습니다.' }, { status: 403 });

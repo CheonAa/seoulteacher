@@ -50,6 +50,7 @@ interface Props {
     initialBillings: BillingSessionItem[];
     instructors: { id: string; name: string }[];
     role: string;
+    canEdit?: boolean;
     unpaidOnlyMode?: boolean;
 }
 
@@ -57,11 +58,12 @@ export default function BillingSessionStatusTable({
     initialBillings,
     instructors,
     role,
+    canEdit,
     unpaidOnlyMode = false
 }: Props) {
     const router = useRouter();
-    const isOwner = role === 'OWNER';
-    const canManage = role === 'OWNER' || role === 'ADMIN';
+    const canManage = canEdit !== undefined ? canEdit : role === 'OWNER' || role === 'ADMIN';
+    const isOwner = role === 'OWNER' && canManage;
 
     const availableMonths = useMemo(() => {
         const set = new Set<string>();

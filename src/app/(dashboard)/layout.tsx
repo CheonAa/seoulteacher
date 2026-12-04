@@ -15,18 +15,42 @@ import {
     Megaphone,
     ScanLine,
     BookOpen,
-    SlidersHorizontal
+    SlidersHorizontal,
+    Eye
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import clsx from "clsx";
 import {
-    DEFAULT_MENU_ITEMS,
     MenuConfigItem,
     MenuKey,
     SIDEBAR_CONFIG_SETTING_KEY,
+    cloneDefaultMenuItems,
     isMenuAllowedForRole,
+    isMenuEditableForRole,
     parseSidebarMenuConfig
 } from "@/lib/menuConfig";
+import { MenuPermissionProvider } from "@/lib/MenuPermissionContext";
+
+function resolveMenuKeyFromPathname(pathname: string): MenuKey | null {
+    if (pathname.startsWith("/admin/courses")) return "courses";
+    if (pathname.startsWith("/owner/users")) return "users";
+    if (pathname.startsWith("/admin/notices")) return "notices";
+    if (pathname.startsWith("/admin/students")) return "students";
+    if (pathname.startsWith("/admin/attendance") || pathname.startsWith("/instructor/attendance")) {
+        return "attendance";
+    }
+    if (pathname.startsWith("/admin/billing")) return "billing";
+    if (pathname.startsWith("/admin/instructors")) return "instructors";
+    if (pathname.startsWith("/owner/payroll")) return "owner_payroll";
+    if (pathname.startsWith("/instructor/payroll")) return "instructor_payroll";
+    if (pathname.startsWith("/scanner")) return "scanner";
+    if (pathname.startsWith("/shuttles") || pathname.startsWith("/admin/shuttles")) return "shuttles";
+    if (pathname.startsWith("/owner/settings")) return "settings";
+    if (pathname === "/owner" || pathname === "/admin" || pathname === "/instructor") {
+        return "dashboard";
+    }
+    return null;
+}
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
     const { data: session, status } = useSession();
@@ -36,7 +60,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // System Settings State
     const [dashboardLogoUrl, setDashboardLogoUrl] = useState<string | null>(null);
     const [siteName, setSiteName] = useState<string>("SeoulTeacher");
-    const [menuConfig, setMenuConfig] = useState<MenuConfigItem[]>(DEFAULT_MENU_ITEMS);
+    const [menuConfig, setMenuConfig] = useState<MenuConfigItem[]>(cloneDefaultMenuItems);
+    const [settingsLoaded, setSettingsLoaded] = useState<boolean>(false);
 
     const loadSettings = useCallback(async () => {
         try {
@@ -49,6 +74,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             }
         } catch (err) {
             console.error("Failed to load layout settings", err);
+        } finally {
+            setSettingsLoaded(true);
         }
     }, []);
 
@@ -109,123 +136,172 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         return isMenuAllowedForRole(menuConfig, item.key, role);
     });
 
+    const activeMenuKey = resolveMenuKeyFromPathname(pathname);
+    const activeMenuDef = activeMenuKey
+        ? menuConfig.find((m) => m.key === activeMenuKey)
+        : undefined;
+    const isCurrentPageViewOnly = Boolean(
+        session &&
+            role !== "STUDENT" &&
+            activeMenuKey &&
+            activeMenuDef &&
+            !activeMenuDef.noEditMode &&
+            isMenuAllowedForRole(menuConfig, activeMenuKey, role) &&
+            !isMenuEditableForRole(menuConfig, activeMenuKey, role)
+    );
+
     return (
-        <div className="flex h-screen bg-slate-50 print:h-auto print:block">
-            {/* Mobile sidebar backdrop */}
-            {session && isSidebarOpen && (
-                <div
-                    className="fixed inset-0 z-20 bg-slate-900/50 lg:hidden"
-                    onClick={() => setIsSidebarOpen(false)}
-                />
-            )}
+        <MenuPermissionProvider menuConfig={menuConfig} role={role} loaded={settingsLoaded}>
+            <div className="flex h-screen bg-slate-50 print:h-auto print:block">
+                {/* Mobile sidebar backdrop */}
+                {session && isSidebarOpen && (
+                    <div
+                        className="fixed inset-0 z-20 bg-slate-900/50 lg:hidden"
+                        onClick={() => setIsSidebarOpen(false)}
+                    />
+                )}
 
-            {/* Sidebar */}
-            {session && (
-                <div
-                    className={clsx(
-                        "print:hidden",
-                        "fixed inset-y-0 left-0 z-30 w-64 bg-blue-900 text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static lg:inset-0 flex flex-col",
-                        isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-                    )}
-                >
-                    <div className="flex h-16 shrink-0 items-center px-6 bg-blue-950 font-bold text-xl tracking-tight overflow-hidden">
-                        {dashboardLogoUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img src={dashboardLogoUrl} alt={siteName} className="max-h-12 max-w-full object-contain" />
-                        ) : (
-                            <span className="text-blue-200 truncate">{siteName || "SeoulTeacher"}</span>
+                {/* Sidebar */}
+                {session && (
+                    <div
+                        className={clsx(
+                            "print:hidden",
+                            "fixed inset-y-0 left-0 z-30 w-64 bg-blue-900 text-white transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static lg:inset-0 flex flex-col",
+                            isSidebarOpen ? "translate-x-0" : "-translate-x-full"
                         )}
-                    </div>
-
-                    <nav className="mt-4 px-3 space-y-1 flex-1 overflow-y-auto pb-4">
-                        {filteredNav.map((item) => {
-                            const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
-                            return (
-                                <Link
-                                    key={item.name}
-                                    href={item.href}
-                                    onClick={() => setIsSidebarOpen(false)}
-                                    className={clsx(
-                                        "flex items-center px-3 py-2.5 text-sm font-medium rounded-md transition-colors",
-                                        isActive
-                                            ? "bg-blue-800 text-white"
-                                            : "text-blue-100 hover:bg-blue-800 hover:text-white"
-                                    )}
-                                >
-                                    <item.icon className={clsx("mr-3 h-5 w-5", isActive ? "text-blue-200" : "text-blue-300")} />
-                                    {item.name}
-                                </Link>
-                            );
-                        })}
-                    </nav>
-
-                    {role === "OWNER" && (
-                        <div className="p-3 border-t border-blue-800 bg-blue-950/60 shrink-0">
-                            <Link
-                                href="/owner/settings#menu-config"
-                                onClick={() => setIsSidebarOpen(false)}
-                                className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md bg-blue-800/80 hover:bg-blue-700 text-blue-100 transition-colors border border-blue-700"
-                            >
-                                <SlidersHorizontal className="w-3.5 h-3.5" />
-                                좌측 메뉴 · 권한 설정
-                            </Link>
+                    >
+                        <div className="flex h-16 shrink-0 items-center px-6 bg-blue-950 font-bold text-xl tracking-tight overflow-hidden">
+                            {dashboardLogoUrl ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img src={dashboardLogoUrl} alt={siteName} className="max-h-12 max-w-full object-contain" />
+                            ) : (
+                                <span className="text-blue-200 truncate">{siteName || "SeoulTeacher"}</span>
+                            )}
                         </div>
-                    )}
-                </div>
-            )}
 
-            {/* Main Content */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:block print:overflow-visible">
-                {/* Header */}
-                <header className="print:hidden bg-white shadow-sm border-b border-slate-200 h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8">
-                    {session ? (
-                        <button
-                            className="text-slate-500 hover:text-slate-700 lg:hidden"
-                            onClick={() => setIsSidebarOpen(true)}
-                        >
-                            <Menu className="h-6 w-6" />
-                        </button>
-                    ) : (
-                        <Link href="/" className="text-sm font-semibold text-blue-900 hover:underline">
-                            🏠 홈으로
-                        </Link>
-                    )}
+                        <nav className="mt-4 px-3 space-y-1 flex-1 overflow-y-auto pb-4">
+                            {filteredNav.map((item) => {
+                                const isActive =
+                                    pathname === item.href ||
+                                    pathname.startsWith(item.href + "/") ||
+                                    (item.key === "shuttles" && pathname.startsWith("/admin/shuttles")) ||
+                                    (item.key === "attendance" && pathname.startsWith("/instructor/attendance"));
+                                const itemDef = item.key
+                                    ? menuConfig.find((m) => m.key === item.key)
+                                    : undefined;
+                                const isViewOnlyItem = Boolean(
+                                    item.key &&
+                                        itemDef &&
+                                        !itemDef.noEditMode &&
+                                        !isMenuEditableForRole(menuConfig, item.key, role)
+                                );
 
-                    <div className="flex-1" />
+                                return (
+                                    <Link
+                                        key={item.name}
+                                        href={item.href}
+                                        onClick={() => setIsSidebarOpen(false)}
+                                        className={clsx(
+                                            "flex items-center justify-between px-3 py-2.5 text-sm font-medium rounded-md transition-colors",
+                                            isActive
+                                                ? "bg-blue-800 text-white"
+                                                : "text-blue-100 hover:bg-blue-800 hover:text-white"
+                                        )}
+                                    >
+                                        <span className="flex items-center truncate">
+                                            <item.icon
+                                                className={clsx(
+                                                    "mr-3 h-5 w-5 shrink-0",
+                                                    isActive ? "text-blue-200" : "text-blue-300"
+                                                )}
+                                            />
+                                            <span className="truncate">{item.name}</span>
+                                        </span>
+                                        {isViewOnlyItem && (
+                                            <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-950/70 text-sky-200 border border-blue-700/80 shrink-0">
+                                                보기
+                                            </span>
+                                        )}
+                                    </Link>
+                                );
+                            })}
+                        </nav>
 
-                    <div className="flex items-center space-x-4">
-                        {session ? (
-                            <>
-                                <div className="text-sm">
-                                    <span className="font-semibold text-slate-900">{session.user?.name}</span>
-                                    <span className="ml-1 text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-medium border border-blue-200">
-                                        {role}
-                                    </span>
-                                </div>
-                                <button
-                                    onClick={() => signOut({ callbackUrl: "/login" })}
-                                    className="p-2 text-slate-400 hover:text-red-600 transition-colors rounded-full hover:bg-slate-100"
-                                    title="로그아웃"
+                        {role === "OWNER" && (
+                            <div className="p-3 border-t border-blue-800 bg-blue-950/60 shrink-0">
+                                <Link
+                                    href="/owner/settings#menu-config"
+                                    onClick={() => setIsSidebarOpen(false)}
+                                    className="flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md bg-blue-800/80 hover:bg-blue-700 text-blue-100 transition-colors border border-blue-700"
                                 >
-                                    <LogOut className="h-5 w-5" />
-                                </button>
-                            </>
-                        ) : (
-                            <Link
-                                href="/login"
-                                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-                            >
-                                로그인
-                            </Link>
+                                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                                    좌측 메뉴 · 권한 설정
+                                </Link>
+                            </div>
                         )}
                     </div>
-                </header>
+                )}
 
-                {/* Main Body */}
-                <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 print:p-0 print:overflow-visible print:block print:h-auto">
-                    {children}
-                </main>
+                {/* Main Content */}
+                <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:block print:overflow-visible">
+                    {/* Header */}
+                    <header className="print:hidden bg-white shadow-sm border-b border-slate-200 h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 gap-3">
+                        {session ? (
+                            <button
+                                className="text-slate-500 hover:text-slate-700 lg:hidden"
+                                onClick={() => setIsSidebarOpen(true)}
+                            >
+                                <Menu className="h-6 w-6" />
+                            </button>
+                        ) : (
+                            <Link href="/" className="text-sm font-semibold text-blue-900 hover:underline">
+                                🏠 홈으로
+                            </Link>
+                        )}
+
+                        <div className="flex-1 flex items-center">
+                            {isCurrentPageViewOnly && (
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                                    <Eye className="w-3.5 h-3.5 text-sky-600" />
+                                    보기 전용 권한 (열람만 가능 · 수정 및 편집 제한됨)
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="flex items-center space-x-4">
+                            {session ? (
+                                <>
+                                    <div className="text-sm">
+                                        <span className="font-semibold text-slate-900">{session.user?.name}</span>
+                                        <span className="ml-1 text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-medium border border-blue-200">
+                                            {role}
+                                        </span>
+                                    </div>
+                                    <button
+                                        onClick={() => signOut({ callbackUrl: "/login" })}
+                                        className="p-2 text-slate-400 hover:text-red-600 transition-colors rounded-full hover:bg-slate-100"
+                                        title="로그아웃"
+                                    >
+                                        <LogOut className="h-5 w-5" />
+                                    </button>
+                                </>
+                            ) : (
+                                <Link
+                                    href="/login"
+                                    className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+                                >
+                                    로그인
+                                </Link>
+                            )}
+                        </div>
+                    </header>
+
+                    {/* Main Body */}
+                    <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 print:p-0 print:overflow-visible print:block print:h-auto">
+                        {children}
+                    </main>
+                </div>
             </div>
-        </div>
+        </MenuPermissionProvider>
     );
 }

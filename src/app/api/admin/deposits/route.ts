@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
-import { checkServerMenuAccess } from '@/lib/menuConfigServer';
+import { checkServerMenuAccess, checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 import { syncStudentInstructorFromLatestDeposit } from '@/lib/syncStudentInstructor';
 import {
     SplitMatchItem,
@@ -20,13 +20,10 @@ export async function GET() {
         }
 
         const role = session.user.role;
-        const allowed =
-            role === 'OWNER' ||
-            role === 'ADMIN' ||
-            (await checkServerMenuAccess('billing', role));
+        const allowed = await checkServerMenuAccess('billing', role);
 
         if (!allowed) {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+            return NextResponse.json({ error: '수강료·입금 내역 열람 권한이 없습니다.' }, { status: 403 });
         }
 
         const deposits = await prisma.depositRecord.findMany({
@@ -55,8 +52,9 @@ export async function POST(req: Request) {
         }
 
         const role = session.user.role;
-        if (role !== 'OWNER' && role !== 'ADMIN') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('billing', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '입금 내역 등록·편집 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json();

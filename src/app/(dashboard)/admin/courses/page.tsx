@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Plus, BookOpen, Edit2, Trash2, Users, User, ArrowRight, Loader2 } from "lucide-react";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 interface Course {
     id: string;
@@ -29,6 +30,8 @@ interface Instructor {
 export default function AdminCoursesPage() {
     const { data: session } = useSession();
     const role = session?.user?.role;
+    const { canEdit } = useMenuPermission();
+    const editable = canEdit("courses");
 
     const [courses, setCourses] = useState<Course[]>([]);
     const [instructors, setInstructors] = useState<Instructor[]>([]);
@@ -151,16 +154,18 @@ export default function AdminCoursesPage() {
                     </h1>
                     <p className="text-slate-500 mt-1">학생들이 수강할 온라인 단과 과정 및 실시간 라이브 클래스를 개설하고 관리합니다.</p>
                 </div>
-                <button
-                    onClick={() => {
-                        setIsCreateModalOpen(true);
-                        setError("");
-                    }}
-                    className="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-                >
-                    <Plus className="h-4 w-4 mr-2" />
-                    새 과정 개설
-                </button>
+                {editable && (
+                    <button
+                        onClick={() => {
+                            setIsCreateModalOpen(true);
+                            setError("");
+                        }}
+                        className="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+                    >
+                        <Plus className="h-4 w-4 mr-2" />
+                        새 과정 개설
+                    </button>
+                )}
             </div>
 
             {loading ? (
@@ -171,7 +176,9 @@ export default function AdminCoursesPage() {
                 <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-slate-500 space-y-4">
                     <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
                     <p className="font-medium text-lg">개설된 온라인 강좌가 없습니다.</p>
-                    <p className="text-sm text-slate-400">우측 상단의 "새 과정 개설" 버튼을 눌러 첫 강의를 만들어 보세요.</p>
+                    {editable && (
+                        <p className="text-sm text-slate-400">우측 상단의 &quot;새 과정 개설&quot; 버튼을 눌러 첫 강의를 만들어 보세요.</p>
+                    )}
                 </div>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -195,9 +202,13 @@ export default function AdminCoursesPage() {
 
                                 <div className="space-y-1.5">
                                     <h3 className="text-lg font-bold text-slate-900 line-clamp-1 hover:text-blue-600 transition-colors">
-                                        <Link href={`/admin/courses/${course.id}/edit`}>
-                                            {course.title}
-                                        </Link>
+                                        {editable ? (
+                                            <Link href={`/admin/courses/${course.id}/edit`}>
+                                                {course.title}
+                                            </Link>
+                                        ) : (
+                                            <span>{course.title}</span>
+                                        )}
                                     </h3>
                                     <p className="text-sm text-slate-500 line-clamp-2 h-10 break-all">{course.description || "이 과정에 대한 세부 설명이 아직 작성되지 않았습니다."}</p>
                                 </div>
@@ -216,37 +227,39 @@ export default function AdminCoursesPage() {
                             </div>
 
                             {/* Action Buttons */}
-                            <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-100 flex items-center justify-between">
-                                <div className="flex gap-2">
+                            {editable && (
+                                <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-100 flex items-center justify-between">
+                                    <div className="flex gap-2">
+                                        <Link
+                                            href={`/admin/courses/${course.id}/edit`}
+                                            className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                                            title="커리큘럼 편집"
+                                        >
+                                            <Edit2 className="w-4 h-4" />
+                                        </Link>
+                                        <Link
+                                            href={`/admin/courses/${course.id}/enrollments`}
+                                            className="p-1.5 text-slate-600 hover:text-green-600 hover:bg-green-50 rounded transition-colors"
+                                            title="수강생 명단 관리"
+                                        >
+                                            <Users className="w-4 h-4" />
+                                        </Link>
+                                        <button
+                                            onClick={() => handleDeleteCourse(course.id)}
+                                            className="p-1.5 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                                            title="강좌 삭제"
+                                        >
+                                            <Trash2 className="w-4 h-4" />
+                                        </button>
+                                    </div>
                                     <Link
                                         href={`/admin/courses/${course.id}/edit`}
-                                        className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                                        title="커리큘럼 편집"
+                                        className="inline-flex items-center text-xs font-bold text-blue-600 hover:text-blue-700 transition-colors gap-0.5"
                                     >
-                                        <Edit2 className="w-4 h-4" />
+                                        관리하기 <ArrowRight className="w-3.5 h-3.5" />
                                     </Link>
-                                    <Link
-                                        href={`/admin/courses/${course.id}/enrollments`}
-                                        className="p-1.5 text-slate-600 hover:text-green-600 hover:bg-green-50 rounded transition-colors"
-                                        title="수강생 명단 관리"
-                                    >
-                                        <Users className="w-4 h-4" />
-                                    </Link>
-                                    <button
-                                        onClick={() => handleDeleteCourse(course.id)}
-                                        className="p-1.5 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                                        title="강좌 삭제"
-                                    >
-                                        <Trash2 className="w-4 h-4" />
-                                    </button>
                                 </div>
-                                <Link
-                                    href={`/admin/courses/${course.id}/edit`}
-                                    className="inline-flex items-center text-xs font-bold text-blue-600 hover:text-blue-700 transition-colors gap-0.5"
-                                >
-                                    관리하기 <ArrowRight className="w-3.5 h-3.5" />
-                                </Link>
-                            </div>
+                            )}
                         </div>
                     ))}
                 </div>

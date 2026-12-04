@@ -32,7 +32,19 @@ type StudentData = {
     creatorId: string | null;
 };
 
-export default function StudentTable({ initialStudents, instructors, currentUserId, currentUserRole }: { initialStudents: StudentData[], instructors: { id: string, name: string }[], currentUserId: string, currentUserRole: string }) {
+export default function StudentTable({
+    initialStudents,
+    instructors,
+    currentUserId,
+    currentUserRole,
+    canEdit = true
+}: {
+    initialStudents: StudentData[];
+    instructors: { id: string; name: string }[];
+    currentUserId: string;
+    currentUserRole: string;
+    canEdit?: boolean;
+}) {
     const router = useRouter();
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedQrStudent, setSelectedQrStudent] = useState<StudentData | null>(null);
@@ -356,7 +368,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                 
                 {(currentUserRole === 'ADMIN' || currentUserRole === 'OWNER') && (
                     <div className="flex items-center gap-2 flex-wrap justify-end">
-                        <div className="flex items-center gap-2 border-r border-slate-200 pr-3 mr-1">
+                        <div className={`flex items-center gap-2 ${canEdit ? 'border-r border-slate-200 pr-3 mr-1' : ''}`}>
                             <button onClick={handleBriefDownload} disabled={isDownloading} className="inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-md text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition-colors gap-1.5" title="현재 표기된 학생 현황만 빠르게 다운로드">
                                 <List className="w-4 h-4 text-emerald-600" />
                                 <span className="hidden sm:inline">간략 정보 다운로드</span>
@@ -370,7 +382,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                 <span className="hidden sm:inline">일괄 업로드 양식으로 다운로드</span>
                             </button>
                         </div>
-                        {selectedIds.size > 0 && (
+                        {canEdit && selectedIds.size > 0 && (
                             <button
                                 onClick={handleBulkDelete}
                                 disabled={isBulkDeleting}
@@ -382,7 +394,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                 <span className="sm:hidden">{selectedIds.size}건</span>
                             </button>
                         )}
-                        <ExcelStudentUploader />
+                        {canEdit && <ExcelStudentUploader />}
                     </div>
                 )}
             </div>
@@ -392,7 +404,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                 <table className="min-w-full divide-y divide-slate-200">
                     <thead className="bg-slate-50">
                         <tr>
-                            {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
+                            {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
                                 <th className="px-4 py-3 text-left w-10">
                                     <input
                                         type="checkbox"
@@ -414,14 +426,14 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                     <tbody className="bg-white divide-y divide-slate-200">
                         {filteredStudents.length === 0 ? (
                             <tr>
-                                <td colSpan={currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' ? 7 : 6} className="px-6 py-12 text-center text-slate-500">
+                                <td colSpan={canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') ? 7 : 6} className="px-6 py-12 text-center text-slate-500">
                                     {searchTerm ? '검색 결과가 없습니다.' : '등록된 학생이 없습니다.'}
                                 </td>
                             </tr>
                         ) : (
                             filteredStudents.map((student) => (
                                 <tr key={student.id} className={`hover:bg-slate-50 transition-colors ${selectedIds.has(student.id) ? 'bg-blue-50/50' : ''}`}>
-                                    {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
+                                    {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
                                         <td className="px-4 py-4 whitespace-nowrap">
                                             <input
                                                 type="checkbox"
@@ -484,7 +496,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                                             >
                                                                 잔여 {rem}회
                                                             </span>
-                                                            {currentUserRole === 'OWNER' && (
+                                                            {canEdit && currentUserRole === 'OWNER' && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() =>
@@ -527,7 +539,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                             >
                                                 <QrCode className="w-4 h-4" />
                                             </button>
-                                            {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || student.creatorId === currentUserId || student.enrollments.some(e => e.instructorId === currentUserId)) && (
+                                            {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || student.creatorId === currentUserId || student.enrollments.some(e => e.instructorId === currentUserId)) && (
                                                 <Link
                                                     href={`/admin/students/${student.id}/edit`}
                                                     className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -536,7 +548,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                                     <Edit2 className="w-4 h-4" />
                                                 </Link>
                                             )}
-                                            {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
+                                            {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
                                                 <button
                                                     onClick={() => setStudentToDelete(student)}
                                                     className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-red-500"
@@ -566,7 +578,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                             <div key={student.id} className={`p-4 bg-white hover:bg-slate-50 transition-colors flex flex-col gap-3 ${selectedIds.has(student.id) ? 'ring-1 ring-blue-500 bg-blue-50/20' : ''}`}>
                                 <div className="flex justify-between items-start">
                                     <div className="flex-1 pr-2 flex items-start gap-2">
-                                        {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
+                                        {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
                                             <div className="pt-1 select-none">
                                                 <input
                                                     type="checkbox"
@@ -601,7 +613,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                         >
                                             <QrCode className="w-4 h-4" />
                                         </button>
-                                        {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || student.creatorId === currentUserId || student.enrollments.some(e => e.instructorId === currentUserId)) && (
+                                        {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN' || student.creatorId === currentUserId || student.enrollments.some(e => e.instructorId === currentUserId)) && (
                                             <Link
                                                 href={`/admin/students/${student.id}/edit`}
                                                 className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-md transition-colors"
@@ -610,7 +622,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                                 <Edit2 className="w-4 h-4" />
                                             </Link>
                                         )}
-                                        {(currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
+                                        {canEdit && (currentUserRole === 'OWNER' || currentUserRole === 'ADMIN') && (
                                             <button
                                                 onClick={() => setStudentToDelete(student)}
                                                 className="p-1.5 text-slate-400 hover:text-red-600 rounded-md transition-colors"
@@ -674,7 +686,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                                         >
                                                             잔여 {rem}회
                                                         </span>
-                                                        {currentUserRole === 'OWNER' && (
+                                                        {canEdit && currentUserRole === 'OWNER' && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() =>

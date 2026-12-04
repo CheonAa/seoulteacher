@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
 import { v4 as uuidv4 } from 'uuid';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function POST(req: Request) {
     try {
@@ -12,8 +13,9 @@ export async function POST(req: Request) {
         }
 
         const role = session.user.role;
-        if (role !== 'ADMIN' && role !== 'OWNER') {
-            return NextResponse.json({ error: '관리자 또는 원장님만 일괄 등록을 사용할 수 있습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('students', role);
+        if (!canEdit || (role !== 'ADMIN' && role !== 'OWNER')) {
+            return NextResponse.json({ error: '학생 일괄 등록·편집 권한이 없습니다.' }, { status: 403 });
         }
 
         const instructors = await prisma.user.findMany({

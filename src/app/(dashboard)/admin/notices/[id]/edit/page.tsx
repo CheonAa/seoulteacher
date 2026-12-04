@@ -1,11 +1,14 @@
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import NoticeForm from '@/components/notices/NoticeForm';
 import { Megaphone, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '공지사항 수정 | 관리자 대시보드',
@@ -16,9 +19,9 @@ export default async function EditNoticePage({ params }: { params: Promise<{ id:
     const session = await getServerSession(authOptions);
     const role = session?.user?.role;
 
-    // Only OWNER and ADMIN can edit
-    if (role !== "OWNER" && role !== "ADMIN") {
-        return notFound();
+    const canEdit = await checkServerMenuEditAccess('notices', role);
+    if (!canEdit) {
+        redirect(`/admin/notices/${id}`);
     }
 
     const notice = await prisma.notice.findUnique({

@@ -2,14 +2,16 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 import bcrypt from "bcryptjs";
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await getServerSession(authOptions);
+        const canEdit = await checkServerMenuEditAccess("users", session?.user?.role);
 
-        if (!session || session.user.role !== "OWNER") {
-            return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "사용자 수정 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const { id } = await params;
@@ -17,6 +19,20 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
         if (!id) {
             return NextResponse.json({ error: "사용자 ID가 누락되었습니다." }, { status: 400 });
+        }
+
+        const existingTarget = await prisma.user.findUnique({
+            where: { id },
+            select: { role: true }
+        });
+        if (
+            session.user.role !== "OWNER" &&
+            (existingTarget?.role === "OWNER" || role === "OWNER")
+        ) {
+            return NextResponse.json(
+                { error: "대표원장 계정의 변경은 대표원장만 가능합니다." },
+                { status: 403 }
+            );
         }
 
         // Prepare update data
@@ -68,9 +84,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await getServerSession(authOptions);
+        const canEdit = await checkServerMenuEditAccess("users", session?.user?.role);
 
-        if (!session || session.user.role !== "OWNER") {
-            return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "사용자 삭제 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const { id } = await params;
@@ -83,7 +100,19 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ error: "자신의 계정은 삭제할 수 없습니다." }, { status: 400 });
         }
 
-        const ownerId = session.user.id;
+        const targetUser = await prisma.user.findUnique({
+            where: { id },
+            select: { role: true }
+        });
+        if (targetUser?.role === "OWNER") {
+            return NextResponse.json({ error: "대표원장 계정은 삭제할 수 없습니다." }, { status: 403 });
+        }
+
+        const fallbackOwner = await prisma.user.findFirst({
+            where: { role: "OWNER" },
+            select: { id: true }
+        });
+        const ownerId = fallbackOwner?.id || session.user.id;
 
         await prisma.$transaction(async (tx) => {
             // 1. Reassign Enrollments

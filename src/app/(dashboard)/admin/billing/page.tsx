@@ -3,14 +3,18 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { extractDateYmd } from "@/lib/attendanceDate";
 import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
+import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import BillingClientTabs from "./BillingClientTabs";
 import { BillingSessionItem } from "./BillingSessionStatusTable";
 import { EnrollmentBaselineItem } from "./SettlementBaselineTable";
+
+export const dynamic = "force-dynamic";
 
 export default async function BillingPage() {
     const session = await getServerSession(authOptions);
     const role = session?.user?.role || "";
     const currentUserId = session?.user?.id || "";
+    const { canEdit } = await getServerMenuPermissions("billing", role);
 
     const isInstructorOnly = role === "INSTRUCTOR";
     const now = new Date();
@@ -176,6 +180,7 @@ export default async function BillingPage() {
                 instructors={instructors}
                 students={students}
                 role={role}
+                canEdit={canEdit}
             />
         </div>
     );

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function POST(req: Request) {
     try {
@@ -11,6 +12,10 @@ export async function POST(req: Request) {
         }
 
         const role = session.user.role;
+        const canEdit = await checkServerMenuEditAccess('instructors', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '강사 삭제 권한이 없습니다. (보기 전용)' }, { status: 403 });
+        }
         const currentUser = await prisma.user.findUnique({
             where: { email: session.user.email },
             select: { id: true }
@@ -44,7 +49,7 @@ export async function POST(req: Request) {
 
         for (const instructor of targetInstructors) {
             // Authorization Check
-            if (role !== 'OWNER' && instructor.creatorId !== currentUser?.id) {
+            if (role !== 'OWNER' && role !== 'ADMIN' && instructor.creatorId !== currentUser?.id) {
                 failedNames.push(`${instructor.name} (권한 없음)`);
                 continue;
             }

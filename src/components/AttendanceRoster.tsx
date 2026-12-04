@@ -68,12 +68,14 @@ export default function AttendanceRoster({
     attendances,
     enrollments = [],
     role,
-    currentUserId
+    currentUserId,
+    canEdit = true
 }: {
     attendances: AttendanceData[];
     enrollments?: RosterEnrollment[];
     role: "ADMIN" | "INSTRUCTOR" | "OWNER";
     currentUserId: string;
+    canEdit?: boolean;
 }) {
     const router = useRouter();
 
@@ -244,6 +246,7 @@ export default function AttendanceRoster({
     }, [mergedEnrollments, instructorFilter, studentSearch, role]);
 
     const canCheckEnrollment = (enr: RosterEnrollment) => {
+        if (!canEdit) return false;
         if (role === "OWNER" || role === "ADMIN") return true;
         if (role === "INSTRUCTOR" && enr.instructor?.id === currentUserId) return true;
         return false;
@@ -380,32 +383,38 @@ export default function AttendanceRoster({
 
                 {/* 필터 및 클릭 도구 선택 바 */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pt-2 border-t border-slate-200/70">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-semibold text-slate-600 mr-1">클릭 도구:</span>
-                        {(
-                            [
-                                { id: "CYCLE", label: "순환 (출석→결석→공결→해제)" },
-                                { id: "PRESENT", label: "◯ 출석" },
-                                { id: "ABSENT", label: "❌ 결석" },
-                                { id: "EXCUSED", label: "△ 공결" },
-                                { id: "NONE", label: "지우기" }
-                            ] as { id: ClickTool; label: string }[]
-                        ).map((tool) => (
-                            <button
-                                key={tool.id}
-                                type="button"
-                                onClick={() => setClickTool(tool.id)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
-                                    clickTool === tool.id
-                                        ? "bg-slate-900 text-white border-slate-900"
-                                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
-                                }`}
-                            >
-                                {clickTool === tool.id && <Check className="w-3 h-3" />}
-                                {tool.label}
-                            </button>
-                        ))}
-                    </div>
+                    {canEdit ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-slate-600 mr-1">클릭 도구:</span>
+                            {(
+                                [
+                                    { id: "CYCLE", label: "순환 (출석→결석→공결→해제)" },
+                                    { id: "PRESENT", label: "◯ 출석" },
+                                    { id: "ABSENT", label: "❌ 결석" },
+                                    { id: "EXCUSED", label: "△ 공결" },
+                                    { id: "NONE", label: "지우기" }
+                                ] as { id: ClickTool; label: string }[]
+                            ).map((tool) => (
+                                <button
+                                    key={tool.id}
+                                    type="button"
+                                    onClick={() => setClickTool(tool.id)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                                        clickTool === tool.id
+                                            ? "bg-slate-900 text-white border-slate-900"
+                                            : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
+                                    }`}
+                                >
+                                    {clickTool === tool.id && <Check className="w-3 h-3" />}
+                                    {tool.label}
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="text-xs font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-md px-3 py-1.5">
+                            보기 전용 모드입니다. 수강생별 일별 출결 기록과 잔여 회차를 조회할 수 있습니다.
+                        </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
                         {(role === "OWNER" || role === "ADMIN") && instructorNames.length > 0 && (
@@ -549,7 +558,7 @@ export default function AttendanceRoster({
                                                     <td className="px-2 py-1.5 text-center text-xs border-r border-slate-100 whitespace-nowrap">
                                                         {remaining === null ? (
                                                             <span className="text-slate-400">-</span>
-                                                        ) : role === "OWNER" ? (
+                                                        ) : role === "OWNER" && canEdit ? (
                                                             <button
                                                                 type="button"
                                                                 onClick={() =>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
+import { checkServerMenuAccess, checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 import bcrypt from 'bcryptjs';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -39,8 +40,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
 
         const role = session.user.role;
-        if (role !== 'ADMIN' && role !== 'OWNER' && role !== 'INSTRUCTOR') {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const canEdit = await checkServerMenuEditAccess('instructors', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '강사 수정 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json();
@@ -57,8 +59,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             return NextResponse.json({ error: '강사를 찾을 수 없습니다.' }, { status: 404 });
         }
 
-        // Authorization Rule: OWNER can edit anyone. INSTRUCTOR can edit themselves. ADMIN/INSTRUCTOR can edit users they created.
-        if (role !== 'OWNER' && targetUser.id !== currentUser?.id && targetUser.creatorId !== currentUser?.id) {
+        // Authorization Rule: OWNER & ADMIN (with edit permission) can edit anyone; INSTRUCTOR can edit themselves or users they created.
+        if (role !== 'OWNER' && role !== 'ADMIN' && targetUser.id !== currentUser?.id && targetUser.creatorId !== currentUser?.id) {
             return NextResponse.json({ error: '본인이 등록한 강사 또는 본인 계정만 수정할 수 있습니다.' }, { status: 403 });
         }
 
@@ -134,6 +136,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         }
 
         const role = session.user.role;
+        const canEdit = await checkServerMenuEditAccess('instructors', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '강사 삭제 권한이 없습니다. (보기 전용)' }, { status: 403 });
+        }
 
         const currentUser = await prisma.user.findUnique({
             where: { email: session.user.email },
@@ -149,8 +155,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ error: '강사를 찾을 수 없습니다.' }, { status: 404 });
         }
 
-        // Authorization Rule: OWNER can delete anyone. ADMIN/INSTRUCTOR can delete users they created.
-        if (role !== 'OWNER' && targetUser.creatorId !== currentUser?.id) {
+        // Authorization Rule: OWNER & ADMIN (with edit permission) can delete; INSTRUCTOR can delete users they created.
+        if (role !== 'OWNER' && role !== 'ADMIN' && targetUser.creatorId !== currentUser?.id) {
             return NextResponse.json({ error: '본인이 등록한 강사만 삭제할 수 있습니다.' }, { status: 403 });
         }
 

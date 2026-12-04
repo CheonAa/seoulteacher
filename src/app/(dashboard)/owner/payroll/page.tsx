@@ -5,6 +5,7 @@ import { Save, CalendarDays, RefreshCw, FileText } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { NanumGothicBase64 } from "@/lib/fonts/NanumGothic-Regular";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 type PayrollData = {
     instructorProfileId: string;
@@ -34,6 +35,8 @@ type PayrollData = {
 };
 
 export default function OwnerPayrollPage() {
+    const { canEdit } = useMenuPermission();
+    const editable = canEdit("owner_payroll");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -256,14 +259,16 @@ export default function OwnerPayrollPage() {
                         </button>
                     </div>
 
-                    <button
-                        onClick={handleSave}
-                        disabled={saving || loading}
-                        className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
-                    >
-                        <Save className="w-4 h-4 mr-2" />
-                        {saving ? "저장 중..." : "정산 저장"}
-                    </button>
+                    {editable && (
+                        <button
+                            onClick={handleSave}
+                            disabled={saving || loading}
+                            className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50"
+                        >
+                            <Save className="w-4 h-4 mr-2" />
+                            {saving ? "저장 중..." : "정산 저장"}
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -350,21 +355,29 @@ export default function OwnerPayrollPage() {
                                             <td className="px-3 py-4 whitespace-nowrap text-right text-slate-700 border-r border-slate-200">
                                                 {formatVND(p.totalTuitionVND)}
                                             </td>
-                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30">
-                                                <input 
-                                                    type="number" 
-                                                    value={p.insuranceDeduction || ''}
-                                                    onChange={(e) => handleInputChange(idx, 'insuranceDeduction', e.target.value)}
-                                                    className="w-24 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
-                                                />
+                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30 text-right">
+                                                {editable ? (
+                                                    <input 
+                                                        type="number" 
+                                                        value={p.insuranceDeduction || ''}
+                                                        onChange={(e) => handleInputChange(idx, 'insuranceDeduction', e.target.value)}
+                                                        className="w-24 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
+                                                    />
+                                                ) : (
+                                                    <span className="text-slate-800">{formatVND(p.insuranceDeduction || 0)}</span>
+                                                )}
                                             </td>
-                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30">
-                                                <input 
-                                                    type="number" 
-                                                    value={p.netVietnamSalary || ''}
-                                                    onChange={(e) => handleInputChange(idx, 'netVietnamSalary', e.target.value)}
-                                                    className="w-28 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
-                                                />
+                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30 text-right">
+                                                {editable ? (
+                                                    <input 
+                                                        type="number" 
+                                                        value={p.netVietnamSalary || ''}
+                                                        onChange={(e) => handleInputChange(idx, 'netVietnamSalary', e.target.value)}
+                                                        className="w-28 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
+                                                    />
+                                                ) : (
+                                                    <span className="text-slate-800">{formatVND(p.netVietnamSalary || 0)}</span>
+                                                )}
                                             </td>
                                             <td className="px-3 py-4 whitespace-nowrap text-right text-slate-500 border-r border-slate-200">
                                                 {formatVND(p.tax35Deduction || 0)}
@@ -374,25 +387,33 @@ export default function OwnerPayrollPage() {
                                                 {formatVND(p.remainingVND || 0)}
                                             </td>
 
-                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30">
-                                                <input 
-                                                    type="number" 
-                                                    step="0.001"
-                                                    value={p.exchangeRate || ''}
-                                                    onChange={(e) => handleInputChange(idx, 'exchangeRate', e.target.value)}
-                                                    className="w-20 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
-                                                />
+                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30 text-right">
+                                                {editable ? (
+                                                    <input 
+                                                        type="number" 
+                                                        step="0.001"
+                                                        value={p.exchangeRate || ''}
+                                                        onChange={(e) => handleInputChange(idx, 'exchangeRate', e.target.value)}
+                                                        className="w-20 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
+                                                    />
+                                                ) : (
+                                                    <span className="text-slate-800">{p.exchangeRate || 0}</span>
+                                                )}
                                             </td>
                                             <td className="px-3 py-4 whitespace-nowrap text-right text-slate-700 border-r border-slate-200">
                                                 {formatKRW(p.exchangedKRW || 0)}
                                             </td>
-                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30">
-                                                <input 
-                                                    type="number" 
-                                                    value={p.transferFee || ''}
-                                                    onChange={(e) => handleInputChange(idx, 'transferFee', e.target.value)}
-                                                    className="w-20 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
-                                                />
+                                            <td className="px-3 py-4 whitespace-nowrap border-r border-slate-200 bg-yellow-50/30 text-right">
+                                                {editable ? (
+                                                    <input 
+                                                        type="number" 
+                                                        value={p.transferFee || ''}
+                                                        onChange={(e) => handleInputChange(idx, 'transferFee', e.target.value)}
+                                                        className="w-20 text-right text-slate-900 bg-white border border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-xs py-1 px-2"
+                                                    />
+                                                ) : (
+                                                    <span className="text-slate-800">{formatKRW(p.transferFee || 0)}</span>
+                                                )}
                                             </td>
                                             <td className="px-3 py-4 whitespace-nowrap text-right text-slate-500 border-r border-slate-200">
                                                 {formatKRW(p.tax33Deduction || 0)}

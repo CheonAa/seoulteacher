@@ -1,14 +1,22 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 import InstructorForm from "./InstructorForm";
 import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
+export const dynamic = "force-dynamic";
+
 export default async function NewInstructorPage() {
     const session = await getServerSession(authOptions);
-    if (!session || (session.user.role !== "ADMIN" && session.user.role !== "OWNER")) {
+    if (!session?.user?.email) {
         redirect("/login");
+    }
+
+    const canEdit = await checkServerMenuEditAccess("instructors", session.user.role);
+    if (!canEdit) {
+        redirect("/admin/instructors");
     }
 
     return (

@@ -3,15 +3,17 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
-import { checkServerMenuAccess } from "@/lib/menuConfigServer";
+import { checkServerMenuAccess, checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 
 export async function GET() {
     try {
         const session = await getServerSession(authOptions);
+        const role = session?.user?.role;
 
         const canAccess =
-            session?.user?.role === "OWNER" ||
-            (await checkServerMenuAccess("users", session?.user?.role));
+            (await checkServerMenuAccess("users", role)) ||
+            (await checkServerMenuAccess("courses", role)) ||
+            role === "OWNER";
 
         if (!session || !canAccess) {
             return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
@@ -42,12 +44,18 @@ export async function GET() {
 export async function POST(req: Request) {
     try {
         const session = await getServerSession(authOptions);
+        const canEdit = await checkServerMenuEditAccess("users", session?.user?.role);
 
-        if (!session || session.user.role !== "OWNER") {
-            return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "사용자 계정 생성 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const { email, password, name, role, color } = await req.json();
+
+        // 대표원장(OWNER) 외의 역할은 OWNER 계정을 생성할 수 없음
+        if (role === "OWNER" && session.user.role !== "OWNER") {
+            return NextResponse.json({ error: "대표원장 계정 생성은 대표원장만 가능합니다." }, { status: 403 });
+        }
 
         if (!email || !password || !name || !role) {
             return NextResponse.json({ error: "필수 정보가 누락되었습니다." }, { status: 400 });

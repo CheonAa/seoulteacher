@@ -6,7 +6,10 @@ import { ArrowLeft, Edit, Trash2, Calendar, User, Eye, Megaphone, Paperclip, Dow
 import { format } from 'date-fns';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
-import DeleteNoticeButton from './DeleteNoticeButton'; // We'll create this client component
+import { getServerMenuPermissions } from '@/lib/menuConfigServer';
+import DeleteNoticeButton from './DeleteNoticeButton';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '공지사항 상세 | 관리자 대시보드',
@@ -17,7 +20,7 @@ export default async function NoticeDetailPage({ params }: { params: Promise<{ i
     const { id } = await params;
     const session = await getServerSession(authOptions);
     const role = session?.user?.role;
-    const canEdit = role === "OWNER" || role === "ADMIN";
+    const { canEdit } = await getServerMenuPermissions('notices', role);
 
     // Increments view count and fetches the notice
     const notice = await prisma.notice.update({

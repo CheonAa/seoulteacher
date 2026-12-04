@@ -4,6 +4,7 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { getUtcDayBounds, normalizeToUtcNoon } from "@/lib/attendanceDate";
 import { syncStudentDepositsAndBillings } from "@/lib/depositBillingSync";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 
 export async function GET(req: Request) {
     const session = await getServerSession(authOptions);
@@ -51,6 +52,10 @@ export async function POST(req: Request) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const canEdit = await checkServerMenuEditAccess("scanner", session.user.role);
+    if (!canEdit) {
+        return NextResponse.json({ error: "QR 출석 스캐너 출석 체크 권한이 없습니다. (보기 전용)" }, { status: 403 });
     }
 
     try {

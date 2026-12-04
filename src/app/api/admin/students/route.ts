@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { v4 as uuidv4 } from 'uuid';
 import { toUtcNoonFromYmd } from '@/lib/attendanceDate';
 import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function POST(req: Request) {
     try {
@@ -14,8 +15,9 @@ export async function POST(req: Request) {
         }
 
         const role = session.user.role;
-        if (role !== 'ADMIN' && role !== 'OWNER' && role !== 'INSTRUCTOR') {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const canEdit = await checkServerMenuEditAccess('students', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '학생 등록·편집 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json();

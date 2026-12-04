@@ -1,13 +1,29 @@
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 import NoticeForm from '@/components/notices/NoticeForm';
 import { Megaphone, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '새 공지사항 작성 | 관리자 대시보드',
 };
 
-export default function NewNoticePage() {
+export default async function NewNoticePage() {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+        redirect('/login');
+    }
+
+    const canEdit = await checkServerMenuEditAccess('notices', session.user.role);
+    if (!canEdit) {
+        redirect('/admin/notices');
+    }
+
     return (
         <div className="space-y-6 max-w-4xl mx-auto">
             <div className="flex items-center gap-4 border-b border-slate-200 pb-4">

@@ -49,6 +49,7 @@ interface Props {
     instructors: { id: string; name: string }[];
     students: { id: string; name: string }[];
     role: string;
+    canEdit?: boolean;
     externalManualTrigger?: number;
 }
 
@@ -84,10 +85,11 @@ export default function DepositReconciliationTable({
     instructors,
     students,
     role,
+    canEdit,
     externalManualTrigger = 0
 }: Props) {
     const router = useRouter();
-    const canManage = role === 'OWNER' || role === 'ADMIN';
+    const canManage = canEdit !== undefined ? canEdit : role === 'OWNER' || role === 'ADMIN';
 
     const [deposits, setDeposits] = useState<DepositRecordItem[]>(initialDeposits);
     useEffect(() => {

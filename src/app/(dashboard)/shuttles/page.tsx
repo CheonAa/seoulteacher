@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Bus, Settings2, UploadCloud, Loader2, CheckCircle2, Printer } from "lucide-react";
 import clsx from "clsx";
 import { getRoundByTime, TARGET_ROUNDS, ROUND_LABELS } from "@/lib/shuttleUtils";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 type ScheduleItem = {
     id: string;
@@ -33,8 +34,8 @@ const VEHICLES = ["1호 차량", "3호 차량", "5호 차량", "기타 차량"];
 
 export default function ShuttlesViewerPage() {
     const { data: session } = useSession();
-    const role = session?.user?.role || "GUEST";
-    const canManage = role === "ADMIN" || role === "OWNER";
+    const { canEdit } = useMenuPermission();
+    const canManage = Boolean(session && canEdit("shuttles"));
 
 
     // Date Selection State (defaults to today)
@@ -134,8 +135,7 @@ export default function ShuttlesViewerPage() {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                        key: "SHUTTLE_MAP_IMAGE",
-                        value: base64String
+                        SHUTTLE_MAP_IMAGE: base64String
                     })
                 });
 

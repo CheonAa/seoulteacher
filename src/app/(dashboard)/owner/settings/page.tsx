@@ -5,9 +5,14 @@ import { Save, Image as ImageIcon, Building2, Link as LinkIcon, Phone } from "lu
 import { useRouter } from "next/navigation";
 import BackupRestoreSection from "./BackupRestoreSection";
 import SidebarMenuSettingsSection from "@/components/SidebarMenuSettingsSection";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 export default function OwnerSettingsPage() {
     const router = useRouter();
+    const { role, loaded, canView, canEdit } = useMenuPermission();
+    const viewable = canView("settings");
+    const editable = canEdit("settings");
+    const isOwner = role === "OWNER";
     const [loading, setLoading] = useState(false);
     const [initialLoading, setInitialLoading] = useState(true);
     const [message, setMessage] = useState<{ type: 'success' | 'error', text: string } | null>(null);
@@ -133,8 +138,17 @@ export default function OwnerSettingsPage() {
         }
     };
 
-    if (initialLoading) {
+    if (initialLoading || !loaded) {
         return <div className="p-8 text-center text-slate-500">설정 정보를 불러오는 중입니다...</div>;
+    }
+
+    if (!isOwner && !viewable) {
+        return (
+            <div className="max-w-2xl mx-auto mt-12 p-8 bg-white rounded-xl border border-slate-200 text-center space-y-2">
+                <h2 className="text-lg font-bold text-slate-900">시스템 설정 접근 권한이 없습니다.</h2>
+                <p className="text-sm text-slate-500">대표원장이 설정 메뉴 보기 권한을 부여한 계정만 열람할 수 있습니다.</p>
+            </div>
+        );
     }
 
     return (
@@ -146,7 +160,7 @@ export default function OwnerSettingsPage() {
             </div>
 
             {/* Sidebar Menu Visibility & Role Permissions (OWNER Mode) */}
-            <SidebarMenuSettingsSection />
+            {isOwner && <SidebarMenuSettingsSection />}
 
             {message && (
                 <div className={`p-4 rounded-md text-sm font-medium ${message.type === 'success' ? 'bg-green-50 text-green-800 border border-green-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
@@ -285,21 +299,23 @@ export default function OwnerSettingsPage() {
                     </div>
                 </div>
 
-                <div className="flex justify-end pt-4 pb-12">
-                    <button
-                        type="submit"
-                        disabled={loading}
-                        className="inline-flex items-center px-6 py-3 border border-transparent shadow-sm text-base font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors disabled:opacity-50"
-                    >
-                        <Save className="w-5 h-5 mr-2" />
-                        {loading ? '저장 중...' : '모든 설정 저장하기'}
-                    </button>
-                </div>
+                {editable && (
+                    <div className="flex justify-end pt-4 pb-12">
+                        <button
+                            type="submit"
+                            disabled={loading}
+                            className="inline-flex items-center px-6 py-3 border border-transparent shadow-sm text-base font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors disabled:opacity-50"
+                        >
+                            <Save className="w-5 h-5 mr-2" />
+                            {loading ? '저장 중...' : '모든 설정 저장하기'}
+                        </button>
+                    </div>
+                )}
 
             </form>
 
             {/* Backup & Restore Section */}
-            <BackupRestoreSection />
+            {isOwner && <BackupRestoreSection />}
         </div>
     );
 }

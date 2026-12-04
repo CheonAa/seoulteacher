@@ -7,6 +7,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import * as xlsx from "xlsx";
 import { getRoundByTime, TARGET_ROUNDS, ROUND_LABELS } from "@/lib/shuttleUtils";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 type ScheduleItem = {
     id?: string; // Optional since it might be new
@@ -41,6 +42,8 @@ const PRESET_COLORS = [
 ];
 
 export default function AdminShuttlePage() {
+    const { canEdit } = useMenuPermission();
+    const editable = canEdit("shuttles");
     const [selectedDay, setSelectedDay] = useState("TUE");
     const [selectedVehicle, setSelectedVehicle] = useState("1호 차량");
 
@@ -393,45 +396,53 @@ export default function AdminShuttlePage() {
                         </span>
                     )}
 
-                    <div className="flex items-center bg-slate-100 rounded-md p-1 border border-slate-200">
-                        <button
-                            onClick={handleDownloadTemplate}
-                            title="엑셀 양식 다운로드"
-                            className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
-                        >
-                            <Download className="w-5 h-5" />
-                        </button>
+                    {editable ? (
+                        <>
+                            <div className="flex items-center bg-slate-100 rounded-md p-1 border border-slate-200">
+                                <button
+                                    onClick={handleDownloadTemplate}
+                                    title="엑셀 양식 다운로드"
+                                    className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
+                                >
+                                    <Download className="w-5 h-5" />
+                                </button>
 
-                        <div className="w-[1px] h-6 bg-slate-300 mx-1"></div>
+                                <div className="w-[1px] h-6 bg-slate-300 mx-1"></div>
 
-                        <button
-                            onClick={() => fileInputRef.current?.click()}
-                            disabled={uploading}
-                            title="엑셀 파일 업로드"
-                            className={clsx(
-                                "p-1.5 rounded transition",
-                                uploading ? "text-slate-400 cursor-not-allowed" : "text-slate-600 hover:text-emerald-600 hover:bg-emerald-50"
-                            )}
-                        >
-                            <Upload className="w-5 h-5" />
-                        </button>
-                        <input
-                            type="file"
-                            accept=".xlsx, .xls"
-                            className="hidden"
-                            ref={fileInputRef}
-                            onChange={handleFileUpload}
-                        />
-                    </div>
+                                <button
+                                    onClick={() => fileInputRef.current?.click()}
+                                    disabled={uploading}
+                                    title="엑셀 파일 업로드"
+                                    className={clsx(
+                                        "p-1.5 rounded transition",
+                                        uploading ? "text-slate-400 cursor-not-allowed" : "text-slate-600 hover:text-emerald-600 hover:bg-emerald-50"
+                                    )}
+                                >
+                                    <Upload className="w-5 h-5" />
+                                </button>
+                                <input
+                                    type="file"
+                                    accept=".xlsx, .xls"
+                                    className="hidden"
+                                    ref={fileInputRef}
+                                    onChange={handleFileUpload}
+                                />
+                            </div>
 
-                    <button
-                        onClick={handleSave}
-                        disabled={saving}
-                        className="inline-flex items-center px-6 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700 transition disabled:opacity-50 shadow-sm ml-2"
-                    >
-                        <Save className="w-4 h-4 mr-2" />
-                        {saving ? "저장 중..." : "변경사항 저장"}
-                    </button>
+                            <button
+                                onClick={handleSave}
+                                disabled={saving}
+                                className="inline-flex items-center px-6 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700 transition disabled:opacity-50 shadow-sm ml-2"
+                            >
+                                <Save className="w-4 h-4 mr-2" />
+                                {saving ? "저장 중..." : "변경사항 저장"}
+                            </button>
+                        </>
+                    ) : (
+                        <span className="text-xs font-semibold px-3 py-1.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200">
+                            차량 시간표 보기 전용 상태입니다.
+                        </span>
+                    )}
                 </div>
             </div>
 

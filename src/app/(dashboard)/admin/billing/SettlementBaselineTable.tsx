@@ -28,6 +28,7 @@ interface Props {
     enrollments: EnrollmentBaselineItem[];
     instructors: { id: string; name: string }[];
     role: string;
+    canEdit?: boolean;
     currentYear: number;
     currentMonth: number;
 }
@@ -36,11 +37,12 @@ export default function SettlementBaselineTable({
     enrollments,
     instructors,
     role,
+    canEdit = true,
     currentYear,
     currentMonth
 }: Props) {
     const router = useRouter();
-    const isOwner = role === 'OWNER';
+    const isOwner = role === 'OWNER' && canEdit;
 
     const [selectedInstructor, setSelectedInstructor] = useState<string>('ALL');
     const [remFilter, setRemFilter] = useState<'ALL' | 'LOW' | 'MANUAL'>('ALL');

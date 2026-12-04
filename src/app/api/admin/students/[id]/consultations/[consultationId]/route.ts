@@ -2,11 +2,16 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string, consultationId: string }> }) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const canEdit = await checkServerMenuEditAccess("students", session.user.role);
+    if (!canEdit) {
+        return NextResponse.json({ error: "상담 기록 삭제 권한이 없습니다. (보기 전용)" }, { status: 403 });
     }
 
     try {

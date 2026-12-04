@@ -12,9 +12,9 @@ export default withAuth(
 
         const isStaff = role === "OWNER" || role === "ADMIN" || role === "INSTRUCTOR";
 
-        // 시스템 설정 및 대표원장 전용 대시보드(/owner 루트)는 OWNER 전용 유지
-        if ((path === "/owner" || path.startsWith("/owner/settings")) && role !== "OWNER") {
-            return NextResponse.redirect(new URL("/unauthorized", req.url));
+        // 대표원장 메인 대시보드(/owner 루트)는 OWNER 전용 유지 (관리자는 /admin, 강사는 /instructor 사용)
+        if (path === "/owner" && role !== "OWNER") {
+            return NextResponse.redirect(new URL(`/${String(role || "").toLowerCase() || "login"}`, req.url));
         }
 
         // 그 외 /owner 하위(사용자 관리, 전체 급여 정산 등) 및 /admin, /instructor 영역은

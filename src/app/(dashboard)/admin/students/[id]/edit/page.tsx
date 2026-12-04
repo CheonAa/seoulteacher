@@ -7,6 +7,9 @@ import { notFound, redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { computeEnrollmentBillingChain } from '@/lib/depositBillingSync';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: '학생 정보 수정 | 관리자 대시보드',
@@ -20,6 +23,10 @@ export default async function EditStudentPage({ params }: { params: Promise<{ id
     }
 
     const role = session.user.role || 'INSTRUCTOR';
+    const canEdit = await checkServerMenuEditAccess('students', role);
+    if (!canEdit) {
+        redirect(`/admin/students/${id}`);
+    }
 
     const instructors = await prisma.user.findMany({
         where: { role: 'INSTRUCTOR' },

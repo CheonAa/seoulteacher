@@ -3,8 +3,11 @@
 import { useEffect, useState, useRef } from "react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { Loader2, CheckCircle2, XCircle, QrCode, Phone } from "lucide-react";
+import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 export default function QRScannerPage() {
+    const { canEdit } = useMenuPermission();
+    const editable = canEdit("scanner");
     const [scanResult, setScanResult] = useState<string | null>(null);
     const [studentData, setStudentData] = useState<any>(null);
     const [loading, setLoading] = useState(false);
@@ -77,6 +80,10 @@ export default function QRScannerPage() {
     };
 
     const handleCheckIn = async (enrollmentId: string, studentId?: string) => {
+        if (!editable) {
+            setError("현재 역할은 QR 출석 스캐너 보기 전용 권한으로 설정되어 출석 기록이 제한됩니다.");
+            return;
+        }
         setLoading(true);
         setError(null);
         try {

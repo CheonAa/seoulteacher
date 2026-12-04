@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 
 export async function GET(req: Request) {
     try {
@@ -48,9 +49,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
     try {
         const session = await getServerSession(authOptions);
+        const canEdit = await checkServerMenuEditAccess("notices", session?.user?.role);
 
-        if (!session || (session.user.role !== "OWNER" && session.user.role !== "ADMIN")) {
-            return NextResponse.json({ error: "작성 권한이 없습니다." }, { status: 403 });
+        if (!session || !canEdit) {
+            return NextResponse.json({ error: "공지사항 작성 권한이 없습니다. (보기 전용)" }, { status: 403 });
         }
 
         const body = await req.json();

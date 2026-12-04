@@ -23,6 +23,7 @@ interface Props {
     instructors: { id: string; name: string }[];
     students: { id: string; name: string }[];
     role: string;
+    canEdit?: boolean;
 }
 
 export default function BillingClientTabs({
@@ -31,10 +32,11 @@ export default function BillingClientTabs({
     enrollmentBaselines,
     instructors,
     students,
-    role
+    role,
+    canEdit = true
 }: Props) {
     const router = useRouter();
-    const canManage = role === 'OWNER' || role === 'ADMIN';
+    const canManage = canEdit;
 
     const [activeTab, setActiveTab] = useState<'deposits' | 'billings' | 'unpaid' | 'baseline'>(
         'billings'
@@ -359,6 +361,7 @@ export default function BillingClientTabs({
                             initialBillings={billings}
                             instructors={instructors}
                             role={role}
+                            canEdit={canManage}
                             unpaidOnlyMode={false}
                         />
                     </div>
@@ -369,6 +372,7 @@ export default function BillingClientTabs({
                         enrollments={enrollmentBaselines}
                         instructors={instructors}
                         role={role}
+                        canEdit={canManage}
                         currentYear={now.getFullYear()}
                         currentMonth={now.getMonth() + 1}
                     />
@@ -388,6 +392,7 @@ export default function BillingClientTabs({
                             initialBillings={billings}
                             instructors={instructors}
                             role={role}
+                            canEdit={canManage}
                             unpaidOnlyMode={true}
                         />
                     </div>
@@ -408,6 +413,7 @@ export default function BillingClientTabs({
                             instructors={instructors}
                             students={students}
                             role={role}
+                            canEdit={canManage}
                             externalManualTrigger={manualModalTrigger}
                         />
                     </div>

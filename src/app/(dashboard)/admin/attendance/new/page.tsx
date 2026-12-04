@@ -1,10 +1,13 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 import AttendanceForm from "./AttendanceForm";
 import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+
+export const dynamic = "force-dynamic";
 
 export default async function NewAttendancePage() {
     const session = await getServerSession(authOptions);
@@ -13,6 +16,10 @@ export default async function NewAttendancePage() {
     }
 
     const role = session.user.role as string;
+    const canEdit = await checkServerMenuEditAccess("attendance", role);
+    if (!canEdit) {
+        redirect("/admin/attendance");
+    }
     let enrollmentWhereClause = {};
 
     if (role === 'INSTRUCTOR') {

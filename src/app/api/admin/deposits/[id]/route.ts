@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
+import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 import { syncStudentInstructorFromLatestDeposit } from '@/lib/syncStudentInstructor';
 import {
     SplitMatchItem,
@@ -22,8 +23,9 @@ export async function PATCH(
         }
 
         const role = session.user.role;
-        if (role !== 'OWNER' && role !== 'ADMIN') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('billing', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '입금 대사 수정·삭제 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const { id } = await params;
@@ -267,8 +269,9 @@ export async function DELETE(
         }
 
         const role = session.user.role;
-        if (role !== 'OWNER' && role !== 'ADMIN') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('billing', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '입금 대사 수정·삭제 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const { id } = await params;

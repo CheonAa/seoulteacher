@@ -7,6 +7,7 @@ import {
     calculateManualBaseCarryOver,
     syncStudentDepositsAndBillings
 } from '@/lib/depositBillingSync';
+import { checkServerMenuAccess, checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -14,6 +15,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const session = await getServerSession(authOptions);
         if (!session?.user?.email) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        const canView = await checkServerMenuAccess('students', session.user.role);
+        if (!canView) {
+            return NextResponse.json({ error: '학생 정보 열람 권한이 없습니다.' }, { status: 403 });
         }
 
         const student = await prisma.student.findUnique({
@@ -47,9 +53,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
+        const canView = await checkServerMenuAccess('students', session.user.role);
+        if (!canView) {
+            return NextResponse.json({ error: '학생 정보 열람 권한이 없습니다.' }, { status: 403 });
+        }
+
         const role = session.user.role;
-        if (role !== 'ADMIN' && role !== 'OWNER' && role !== 'INSTRUCTOR') {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const canEdit = await checkServerMenuEditAccess('students', role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '학생 수정 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const currentUser = await prisma.user.findUnique({
@@ -263,10 +275,15 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
+        const canView = await checkServerMenuAccess('students', session.user.role);
+        if (!canView) {
+            return NextResponse.json({ error: '학생 정보 열람 권한이 없습니다.' }, { status: 403 });
+        }
+
         const role = session.user.role;
-        // 강사는 삭제 권한 없음
-        if (role !== 'ADMIN' && role !== 'OWNER') {
-            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        const canEdit = await checkServerMenuEditAccess('students', role);
+        if (!canEdit || (role !== 'ADMIN' && role !== 'OWNER')) {
+            return NextResponse.json({ error: '학생 삭제 권한이 없습니다.' }, { status: 403 });
         }
 
         const currentUser = await prisma.user.findUnique({

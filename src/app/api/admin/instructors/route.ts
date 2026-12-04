@@ -2,13 +2,48 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
+import { checkServerMenuAccess, checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 import bcrypt from 'bcryptjs';
+
+export async function GET() {
+    try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.email) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
+        const role = session.user.role;
+        const canView =
+            (await checkServerMenuAccess('instructors', role)) ||
+            (await checkServerMenuAccess('shuttles', role)) ||
+            role === 'OWNER' ||
+            role === 'ADMIN';
+        if (!canView) {
+            return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
+        }
+
+        const instructors = await prisma.user.findMany({
+            where: { role: 'INSTRUCTOR' },
+            select: { id: true, name: true, email: true, color: true },
+            orderBy: { name: 'asc' }
+        });
+
+        return NextResponse.json(instructors);
+    } catch (error) {
+        console.error('GET Instructors Error:', error);
+        return NextResponse.json({ error: '강사 목록을 불러오는데 실패했습니다.' }, { status: 500 });
+    }
+}
 
 export async function POST(req: Request) {
     try {
         const session = await getServerSession(authOptions);
-        if (!session?.user?.email || (session.user.role !== 'ADMIN' && session.user.role !== 'OWNER')) {
+        if (!session?.user?.email) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        const canEdit = await checkServerMenuEditAccess('instructors', session.user.role);
+        if (!canEdit) {
+            return NextResponse.json({ error: '강사 등록·편집 권한이 없습니다. (보기 전용)' }, { status: 403 });
         }
 
         const body = await req.json();
