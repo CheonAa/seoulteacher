@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { CheckCircle, CreditCard, ChevronDown, ChevronUp } from 'lucide-react';
 import { markAsPaid } from '@/app/(dashboard)/admin/actions'; // Assuming actions is here, but wait, it's actually in admin/actions.ts or admin/billing/actions.ts? Let's verify path later.
 
-export default function StudentBillingHistory({ billings }: { billings: any[] }) {
+export default function StudentBillingHistory({ billings, role = 'ADMIN' }: { billings: any[]; role?: string }) {
     const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
     const [isExpanded, setIsExpanded] = useState(false);
 
@@ -77,7 +77,12 @@ export default function StudentBillingHistory({ billings }: { billings: any[] })
                                 </td>
                                 <td className="px-5 py-3 whitespace-nowrap text-sm text-slate-600">
                                     <div className="font-medium text-slate-800">{billing.enrollment?.subjectName || '알 수 없음'}</div>
-                                    <div className="text-xs text-slate-400">목표 {billing.targetSessions}회 / 출석 {billing.attendedSessions}회</div>
+                                    <div className="text-xs text-slate-500">
+                                        목표 {billing.targetSessions}회 · 출석 {billing.attendedSessions}회 ·{' '}
+                                        <span className="font-bold text-blue-700">
+                                            잔여 {billing.effectiveRemaining ?? billing.carryOverSessions}회
+                                        </span>
+                                    </div>
                                 </td>
                                 <td className="px-5 py-3 whitespace-nowrap text-sm font-medium text-slate-900">
                                     {((billing.enrollment?.feePerSession || 0) * billing.targetSessions).toLocaleString()} ₫
@@ -99,7 +104,7 @@ export default function StudentBillingHistory({ billings }: { billings: any[] })
                                     )}
                                 </td>
                                 <td className="px-5 py-3 whitespace-nowrap text-right text-sm">
-                                    {!billing.isPaid && billing.targetSessions > 0 && (
+                                    {(role === 'OWNER' || role === 'ADMIN') && !billing.isPaid && billing.targetSessions > 0 && (
                                         <button
                                             onClick={() => handleMarkAsPaid(billing.id)}
                                             disabled={loadingIds.has(billing.id)}

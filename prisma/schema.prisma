@@ -96,6 +96,10 @@ model Enrollment {
   carryOverSessions   Int     @default(0) // 이월 횟수
   carryOverAmount     Int     @default(0) // 이월 금액
 
+  settlementBaseYear  Int?    // 대표원장 직접 설정한 월별 정산 기준 연도
+  settlementBaseMonth Int?    // 대표원장 직접 설정한 월별 정산 기준 월
+  manualBaseCarryOver Int?    // 기준 연월 시작 시점의 수동 설정 기준 회차
+
   startDate    DateTime  @default(now())
   endDate      DateTime?
   status       String    @default("ACTIVE") // ACTIVE, CLOSED, PAUSED

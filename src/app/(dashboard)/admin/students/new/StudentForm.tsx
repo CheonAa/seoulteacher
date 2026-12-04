@@ -10,11 +10,13 @@ type Instructor = {
     email: string;
 };
 
-export default function StudentForm({ instructors, initialData, isEdit = false }: {
+export default function StudentForm({ instructors, initialData, isEdit = false, userRole = 'OWNER' }: {
     instructors: Instructor[],
     initialData?: any,
-    isEdit?: boolean
+    isEdit?: boolean,
+    userRole?: string
 }) {
+    const isOwner = userRole === 'OWNER';
     const router = useRouter();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,11 @@ export default function StudentForm({ instructors, initialData, isEdit = false }
             startDate: enr.startDate ? new Date(enr.startDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
             pausedReason: enr.pausedReason || null,
             carryOverSessions: String(enr.carryOverSessions || 0),
+            remainingSessions: String(
+                enr.currentRemainingSessions !== undefined
+                    ? enr.currentRemainingSessions
+                    : enr.carryOverSessions || 0
+            ),
             carryOverAmount: String(enr.carryOverAmount || 0),
         }))
         : [{
@@ -57,6 +64,7 @@ export default function StudentForm({ instructors, initialData, isEdit = false }
             startDate: new Date().toISOString().split('T')[0],
             pausedReason: null,
             carryOverSessions: "0",
+            remainingSessions: "0",
             carryOverAmount: "0",
         }]
     );
@@ -182,6 +190,7 @@ export default function StudentForm({ instructors, initialData, isEdit = false }
             startDate: new Date().toISOString().split('T')[0],
             pausedReason: null,
             carryOverSessions: "0",
+            remainingSessions: "0",
             carryOverAmount: "0",
         }]);
     };
@@ -216,10 +225,15 @@ export default function StudentForm({ instructors, initialData, isEdit = false }
                 depositorName: enr.depositorName || null,
                 accountNumber: enr.accountNumber || null,
                 status: enr.status,
-                startDate: enr.startDate,
                 pausedReason: enr.pausedReason,
-                carryOverSessions: Number(enr.carryOverSessions),
-                carryOverAmount: Number(enr.carryOverAmount)
+                ...(isOwner
+                    ? {
+                          startDate: enr.startDate,
+                          carryOverSessions: Number(enr.remainingSessions || 0),
+                          remainingSessions: Number(enr.remainingSessions || 0),
+                          carryOverAmount: Number(enr.carryOverAmount || 0)
+                      }
+                    : {})
             }));
 
             const payload = {
@@ -522,46 +536,63 @@ export default function StudentForm({ instructors, initialData, isEdit = false }
                                     <p className="mt-1 text-xs text-slate-500">총 수강료에서 횟수를 나눈 정확한 금액이 입력됩니다.</p>
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-700">시작 일자</label>
-                                    <input
-                                        type="date"
-                                        name="startDate"
-                                        value={enr.startDate}
-                                        onChange={(e) => handleEnrollmentChange(index, "startDate", e.target.value)}
-                                        className="mt-1 block w-full bg-white text-slate-900 border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                    />
-                                </div>
-                                <div className="md:col-span-1 lg:col-span-1">
-                                    <label className="block text-sm font-medium text-slate-700">이월 횟수</label>
-                                    <input
-                                        type="number"
-                                        name="carryOverSessions"
-                                        min="0"
-                                        value={enr.carryOverSessions}
-                                        onChange={(e) => handleEnrollmentChange(index, "carryOverSessions", e.target.value)}
-                                        className="mt-1 block w-full bg-white text-slate-900 border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                        placeholder="0"
-                                    />
+                                    <label className="block text-sm font-medium text-slate-700">
+                                        시작 일자 {!isOwner && <span className="text-xs font-normal text-slate-400">(원장 전용)</span>}
+                                    </label>
+                                    {isOwner ? (
+                                        <input
+                                            type="date"
+                                            name="startDate"
+                                            value={enr.startDate}
+                                            onChange={(e) => handleEnrollmentChange(index, "startDate", e.target.value)}
+                                            className="mt-1 block w-full bg-white text-black border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                                        />
+                                    ) : (
+                                        <div className="mt-1 block w-full bg-slate-100 text-slate-700 border border-slate-200 rounded-md py-2 px-3 sm:text-sm font-mono">
+                                            {enr.startDate || '-'}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="md:col-span-1 lg:col-span-1">
                                     <label className="block text-sm font-medium text-slate-700">
-                                        이월 총금액
-                                        {Number(enr.carryOverSessions) > 0 && Number(enr.carryOverAmount) > 0 && (
-                                            <span className="text-xs text-blue-600 font-normal ml-2">
-                                                (이월 1회 단가: {Math.round(Number(enr.carryOverAmount) / Number(enr.carryOverSessions)).toLocaleString()}₫)
-                                            </span>
-                                        )}
+                                        현재 잔여 회차 {!isOwner && <span className="text-xs font-normal text-slate-400">(조회 전용)</span>}
                                     </label>
-                                    <input
-                                        type="number"
-                                        name="carryOverAmount"
-                                        min="0"
-                                        value={enr.carryOverAmount}
-                                        onChange={(e) => handleEnrollmentChange(index, "carryOverAmount", e.target.value)}
-                                        className="mt-1 block w-full bg-white text-slate-900 border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                        placeholder="0"
-                                    />
+                                    {isOwner ? (
+                                        <input
+                                            type="number"
+                                            name="remainingSessions"
+                                            value={enr.remainingSessions}
+                                            onChange={(e) => handleEnrollmentChange(index, "remainingSessions", e.target.value)}
+                                            className="mt-1 block w-full bg-white text-black font-bold border border-indigo-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                            placeholder="0"
+                                        />
+                                    ) : (
+                                        <div className="mt-1 block w-full bg-blue-50 text-blue-800 font-bold border border-blue-200 rounded-md py-2 px-3 sm:text-sm">
+                                            잔여 {enr.remainingSessions}회
+                                        </div>
+                                    )}
                                 </div>
+                                {isOwner && (
+                                    <div className="md:col-span-1 lg:col-span-1">
+                                        <label className="block text-sm font-medium text-slate-700">
+                                            이월 총금액
+                                            {Number(enr.remainingSessions) > 0 && Number(enr.carryOverAmount) > 0 && (
+                                                <span className="text-xs text-blue-600 font-normal ml-2">
+                                                    (1회 단가: {Math.round(Number(enr.carryOverAmount) / Number(enr.remainingSessions)).toLocaleString()}₫)
+                                                </span>
+                                            )}
+                                        </label>
+                                        <input
+                                            type="number"
+                                            name="carryOverAmount"
+                                            min="0"
+                                            value={enr.carryOverAmount}
+                                            onChange={(e) => handleEnrollmentChange(index, "carryOverAmount", e.target.value)}
+                                            className="mt-1 block w-full bg-white text-black border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                                            placeholder="0"
+                                        />
+                                    </div>
+                                )}
                                 <div className="md:col-span-1 lg:col-span-2">
                                     <label className="block text-sm font-medium text-slate-700">입금자명 (예금주)</label>
                                     <input

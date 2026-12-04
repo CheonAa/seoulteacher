@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Search, QrCode, X, Edit2, Trash2, AlertTriangle, User } from "lucide-react";
+import { Search, QrCode, X, Edit2, Trash2, AlertTriangle, User, SlidersHorizontal, Save } from "lucide-react";
 import QRCode from "qrcode";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,6 +26,8 @@ type StudentData = {
         targetSessionsMonth: number;
         depositorName?: string | null;
         startDate?: string | null;
+        remainingSessions?: number;
+        hasManualBaseline?: boolean;
     }[];
     creatorId: string | null;
 };
@@ -49,6 +51,42 @@ export default function StudentTable({ initialStudents, instructors, currentUser
     
     // Excel upload state
     const [isUploading, setIsUploading] = useState(false);
+
+    // Owner quick baseline modal state
+    const [editingBaseTarget, setEditingBaseTarget] = useState<{
+        studentName: string;
+        enrollmentId: string;
+        subjectName: string;
+        instructorName: string;
+        startDate: string;
+        remainingSessions: string;
+    } | null>(null);
+    const [savingBase, setSavingBase] = useState(false);
+
+    const handleSaveOwnerBase = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!editingBaseTarget) return;
+        setSavingBase(true);
+        try {
+            const res = await fetch('/api/admin/enrollment/settlement-base', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    enrollmentId: editingBaseTarget.enrollmentId,
+                    startDate: editingBaseTarget.startDate,
+                    remainingSessions: Number(editingBaseTarget.remainingSessions)
+                })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || '저장 실패');
+            setEditingBaseTarget(null);
+            router.refresh();
+        } catch (err: any) {
+            alert(err.message || '시작일·잔여 회차 저장 중 오류가 발생했습니다.');
+        } finally {
+            setSavingBase(false);
+        }
+    };
 
     useEffect(() => {
         if (selectedQrStudent) {
@@ -154,7 +192,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
             "성별": student.gender === 'M' ? '남' : student.gender === 'F' ? '여' : "-",
             "연락처": student.phone || "-",
             "출결 QR코드": student.qrToken,
-            "수강 과목 요약": student.enrollments.map(e => `${e.subjectName}(${e.instructor.name})`).join(", ") || "내역 없음"
+            "수강 과목 요약": student.enrollments.map(e => `${e.subjectName}(${e.instructor.name} / 잔여:${e.remainingSessions ?? 0}회)`).join(", ") || "내역 없음"
         }));
 
         const ws = XLSX.utils.json_to_sheet(data);
@@ -369,7 +407,7 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">학교 / 학년</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">성별</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">연락처</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">수강 과목 (담당 강사)</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">수강 과목 · 시작일 · 잔여 회차</th>
                             <th className="px-6 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">QR & 관리</th>
                         </tr>
                     </thead>
@@ -423,17 +461,53 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                             <span className="text-slate-400 text-xs">수강 내역 없음</span>
                                         ) : (
                                             <div className="flex flex-col gap-1.5">
-                                                {student.enrollments.map((env) => (
-                                                    <span key={env.id} className="inline-flex items-center gap-1 bg-slate-50 px-2 py-1 rounded-md border border-slate-100 w-fit">
-                                                        <span className="font-medium text-slate-700">{env.subjectName}</span>
-                                                        <span className="text-xs text-slate-500 border-l border-slate-300 pl-1 ml-1">{env.instructor.name}</span>
-                                                         {env.startDate && (
-                                                             <span className="text-[10px] text-slate-400 border-l border-slate-300 pl-1 ml-1" title="수강 시작일">
-                                                                 시작: {env.startDate.split('T')[0]}
-                                                             </span>
-                                                         )}
-                                                    </span>
-                                                ))}
+                                                {student.enrollments.map((env) => {
+                                                    const rem = env.remainingSessions ?? 0;
+                                                    return (
+                                                        <div key={env.id} className="inline-flex flex-wrap items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-md border border-slate-200 w-fit">
+                                                            <span className="font-semibold text-slate-800">{env.subjectName}</span>
+                                                            <span className="text-xs text-slate-500 border-l border-slate-300 pl-1.5">{env.instructor.name}</span>
+                                                            {env.startDate && (
+                                                                <span className="text-[11px] text-slate-500 border-l border-slate-300 pl-1.5 font-mono" title="수강 시작일">
+                                                                    시작: {env.startDate.split('T')[0]}
+                                                                </span>
+                                                            )}
+                                                            <span
+                                                                className={`px-2 py-0.5 rounded-full text-xs font-bold border ${
+                                                                    rem >= 2
+                                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                        : rem === 1
+                                                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                        : 'bg-red-50 text-red-700 border-red-200'
+                                                                }`}
+                                                                title="현재 잔여 회차"
+                                                            >
+                                                                잔여 {rem}회
+                                                            </span>
+                                                            {currentUserRole === 'OWNER' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setEditingBaseTarget({
+                                                                            studentName: student.name,
+                                                                            enrollmentId: env.id,
+                                                                            subjectName: env.subjectName,
+                                                                            instructorName: env.instructor.name,
+                                                                            startDate: env.startDate
+                                                                                ? env.startDate.split('T')[0]
+                                                                                : new Date().toISOString().slice(0, 10),
+                                                                            remainingSessions: String(rem)
+                                                                        })
+                                                                    }
+                                                                    className="ml-0.5 px-1.5 py-0.5 text-[11px] font-semibold rounded bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                                                                    title="대표 원장 전용: 시작일 및 잔여 회차 직접 입력"
+                                                                >
+                                                                    기준입력
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                         )}
                                     </td>
@@ -578,17 +652,51 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                                         <span className="text-slate-400 text-[11px] text-center block w-full bg-slate-50 py-2.5 rounded-md border border-dashed border-slate-200">수강 중인 과목이 없습니다.</span>
                                     ) : (
                                         <div className="flex flex-wrap gap-2">
-                                            {student.enrollments.map((env) => (
-                                                <span key={env.id} className="inline-flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200">
-                                                    <span className="font-semibold text-slate-800 text-sm">{env.subjectName}</span>
-                                                    <span className="text-[11px] text-slate-500 border-l border-slate-300 pl-1.5">{env.instructor.name} 강사</span>
-                                                     {env.startDate && (
-                                                         <span className="text-[10px] text-slate-400 border-l border-slate-300 pl-1.5" title="수강 시작일">
-                                                             시작: {env.startDate.split('T')[0]}
-                                                         </span>
-                                                     )}
-                                                </span>
-                                            ))}
+                                            {student.enrollments.map((env) => {
+                                                const rem = env.remainingSessions ?? 0;
+                                                return (
+                                                    <div key={env.id} className="inline-flex flex-wrap items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200">
+                                                        <span className="font-semibold text-slate-800 text-sm">{env.subjectName}</span>
+                                                        <span className="text-[11px] text-slate-500 border-l border-slate-300 pl-1.5">{env.instructor.name} 강사</span>
+                                                        {env.startDate && (
+                                                            <span className="text-[10px] text-slate-500 border-l border-slate-300 pl-1.5 font-mono" title="수강 시작일">
+                                                                시작: {env.startDate.split('T')[0]}
+                                                            </span>
+                                                        )}
+                                                        <span
+                                                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                                                rem >= 2
+                                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                    : rem === 1
+                                                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                    : 'bg-red-50 text-red-700 border-red-200'
+                                                            }`}
+                                                        >
+                                                            잔여 {rem}회
+                                                        </span>
+                                                        {currentUserRole === 'OWNER' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setEditingBaseTarget({
+                                                                        studentName: student.name,
+                                                                        enrollmentId: env.id,
+                                                                        subjectName: env.subjectName,
+                                                                        instructorName: env.instructor.name,
+                                                                        startDate: env.startDate
+                                                                            ? env.startDate.split('T')[0]
+                                                                            : new Date().toISOString().slice(0, 10),
+                                                                        remainingSessions: String(rem)
+                                                                    })
+                                                                }
+                                                                className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                                                            >
+                                                                기준입력
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </div>
@@ -640,6 +748,98 @@ export default function StudentTable({ initialStudents, instructors, currentUser
                             </div>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* Owner Quick Baseline Modal */}
+            {editingBaseTarget && currentUserRole === 'OWNER' && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                    <form
+                        onSubmit={handleSaveOwnerBase}
+                        className="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200"
+                    >
+                        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-indigo-50/60">
+                            <div className="flex items-center gap-2">
+                                <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+                                <h3 className="font-bold text-slate-900 text-base">
+                                    시작일 · 잔여 회차 직접 설정
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditingBaseTarget(null)}
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                                <div className="font-bold text-slate-900 text-sm">
+                                    {editingBaseTarget.studentName} 학생
+                                </div>
+                                <div className="mt-0.5">
+                                    {editingBaseTarget.subjectName} · {editingBaseTarget.instructorName} 강사
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    수강 / 정산 시작일
+                                </label>
+                                <input
+                                    type="date"
+                                    required
+                                    value={editingBaseTarget.startDate}
+                                    onChange={(e) =>
+                                        setEditingBaseTarget({
+                                            ...editingBaseTarget,
+                                            startDate: e.target.value
+                                        })
+                                    }
+                                    className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white text-black"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    현재 잔여 회차 (회)
+                                </label>
+                                <input
+                                    type="number"
+                                    required
+                                    value={editingBaseTarget.remainingSessions}
+                                    onChange={(e) =>
+                                        setEditingBaseTarget({
+                                            ...editingBaseTarget,
+                                            remainingSessions: e.target.value
+                                        })
+                                    }
+                                    className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-bold bg-white text-black"
+                                />
+                                <p className="mt-1 text-[11px] text-slate-500">
+                                    입력한 잔여 회차를 현재 달 기준으로 고정하며, 이후 출결 체크 시 자동 차감되고 입금 시 충전됩니다.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setEditingBaseTarget(null)}
+                                className="px-3.5 py-1.5 border border-slate-300 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50"
+                            >
+                                취소
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={savingBase}
+                                className="inline-flex items-center gap-1 px-4 py-1.5 rounded-md text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50"
+                            >
+                                <Save className="w-3.5 h-3.5" />
+                                {savingBase ? '저장 중...' : '기준 저장'}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
 

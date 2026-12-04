@@ -1,6 +1,8 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { extractDateYmd } from "@/lib/attendanceDate";
+import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
 import AttendanceRoster from "@/components/AttendanceRoster";
 import AttendanceHeadcount from "@/components/AttendanceHeadcount";
 import AttendanceExcelUploader from "@/components/AttendanceExcelUploader";
@@ -75,23 +77,27 @@ export default async function AdminAttendancePage() {
         where: {
             enrollmentId: { in: allEnrollmentIds }
         },
-        orderBy: [{ year: "desc" }, { month: "desc" }]
+        orderBy: [{ year: "asc" }, { month: "asc" }]
     });
 
-    const latestBillingsMap = new Map();
+    const billingsByEnr = new Map<string, typeof allBillings>();
     for (const b of allBillings) {
-        if (!latestBillingsMap.has(b.enrollmentId)) {
-            latestBillingsMap.set(b.enrollmentId, b);
-        }
+        const arr = billingsByEnr.get(b.enrollmentId) || [];
+        arr.push(b);
+        billingsByEnr.set(b.enrollmentId, arr);
     }
 
     const enrichEnrollment = (enr: any) => {
-        const billing = latestBillingsMap.get(enr.id);
+        const chainInfo = computeEnrollmentBillingChain(
+            enr,
+            billingsByEnr.get(enr.id) || []
+        );
         return {
             ...enr,
-            remainingSessions: billing ? billing.carryOverSessions : 999,
-            attendedSessions: billing ? billing.attendedSessions : 0,
-            targetSessions: billing ? billing.carryOverSessions + billing.attendedSessions : 0
+            startDateStr: enr.startDate ? extractDateYmd(enr.startDate) : "",
+            remainingSessions: chainInfo.currentRemainingSessions,
+            attendedSessions: chainInfo.latestAttendedSessions,
+            targetSessions: chainInfo.latestTargetSessions
         };
     };
 
@@ -106,10 +112,10 @@ export default async function AdminAttendancePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                        출결 대시보드 (일별 체크)
+                        출결 대시보드 (일별 체크 · 잔여 회차)
                     </h1>
                     <p className="text-sm text-slate-500 mt-0.5">
-                        하루 단위로 학생별 출결을 체크하고 월별 수강 회차와 자동 연동합니다.
+                        하루 단위로 학생별 출결을 체크하고 실시간 잔여 회차를 확인합니다.
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

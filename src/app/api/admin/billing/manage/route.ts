@@ -3,10 +3,17 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 import { syncBillings } from '@/lib/billingSync';
-import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
+import { toUtcNoonFromYmd } from '@/lib/attendanceDate';
+import {
+    calculateManualBaseCarryOver,
+    computeEnrollmentBillingChain,
+    syncMultipleStudentsDepositsAndBillings,
+    syncStudentDepositsAndBillings
+} from '@/lib/depositBillingSync';
 
 /**
  * POST: 지정한 연도/월에 대해 전체 수강생의 입금 내역 및 출결 회차를 월별 청구서(MonthlyBilling)와 일괄 동기화
+ * 선택한 연월(year, month)에 모든 활성(ACTIVE) 수강생 행이 빠짐없이 생성되도록 보장합니다.
  */
 export async function POST(req: Request) {
     try {
@@ -23,52 +30,89 @@ export async function POST(req: Request) {
         const now = new Date();
         const year = Number(body.year) || now.getFullYear();
         const month = Number(body.month) || now.getMonth() + 1;
-        const forceAllActive = Boolean(body.forceAllActive);
+        const forceAllActive = body.forceAllActive !== undefined ? Boolean(body.forceAllActive) : true;
 
         const students = await prisma.student.findMany({
-            select: { id: true, enrollments: { where: { status: 'ACTIVE' }, select: { id: true, targetSessionsMonth: true } } }
+            select: {
+                id: true,
+                enrollments: {
+                    where: { status: 'ACTIVE' },
+                    select: {
+                        id: true,
+                        targetSessionsMonth: true,
+                        carryOverSessions: true,
+                        settlementBaseYear: true,
+                        settlementBaseMonth: true,
+                        manualBaseCarryOver: true
+                    }
+                }
+            }
         });
 
-        let syncedStudents = 0;
-        for (const st of students) {
-            if (st.enrollments.length === 0) continue;
-            await syncStudentDepositsAndBillings(st.id, year, month);
-            syncedStudents += 1;
+        const activeStudentIds = students
+            .filter((st) => st.enrollments.length > 0)
+            .map((st) => st.id);
 
-            if (forceAllActive) {
-                for (const enr of st.enrollments) {
-                    const existing = await prisma.monthlyBilling.findFirst({
-                        where: { enrollmentId: enr.id, year, month }
-                    });
-                    if (!existing) {
-                        const prev = await prisma.monthlyBilling.findFirst({
-                            where: {
-                                enrollmentId: enr.id,
-                                OR: [{ year: { lt: year } }, { year, month: { lt: month } }]
-                            },
-                            orderBy: [{ year: 'desc' }, { month: 'desc' }]
-                        });
-                        const leftover = prev ? prev.carryOverSessions : 0;
+        if (activeStudentIds.length > 0) {
+            await syncMultipleStudentsDepositsAndBillings(activeStudentIds, year, month);
+        }
+
+        if (forceAllActive) {
+            const activeEnrollments = students.flatMap((s) => s.enrollments);
+            const activeEnrollmentIds = activeEnrollments.map((e) => e.id);
+            if (activeEnrollmentIds.length > 0) {
+                const existingBillings = await prisma.monthlyBilling.findMany({
+                    where: { enrollmentId: { in: activeEnrollmentIds } }
+                });
+                const byEnr = new Map<string, typeof existingBillings>();
+                for (const b of existingBillings) {
+                    const arr = byEnr.get(b.enrollmentId) || [];
+                    arr.push(b);
+                    byEnr.set(b.enrollmentId, arr);
+                }
+
+                const missingRows: {
+                    enrollmentId: string;
+                    year: number;
+                    month: number;
+                    targetSessions: number;
+                    attendedSessions: number;
+                    carryOverSessions: number;
+                    paidAmount: number;
+                    isPaid: boolean;
+                }[] = [];
+
+                for (const enr of activeEnrollments) {
+                    const list = byEnr.get(enr.id) || [];
+                    const hasTargetYm = list.some((b) => b.year === year && b.month === month);
+                    if (!hasTargetYm) {
+                        const prior = list.filter(
+                            (b) => b.year < year || (b.year === year && b.month < month)
+                        );
+                        const chainInfo = computeEnrollmentBillingChain(enr, prior);
+                        const leftover = chainInfo.currentRemainingSessions;
                         const target = leftover > 0 ? 0 : enr.targetSessionsMonth || 8;
-                        await prisma.monthlyBilling.create({
-                            data: {
-                                enrollmentId: enr.id,
-                                year,
-                                month,
-                                targetSessions: target,
-                                attendedSessions: 0,
-                                carryOverSessions: leftover + target,
-                                paidAmount: 0,
-                                isPaid: false
-                            }
+                        missingRows.push({
+                            enrollmentId: enr.id,
+                            year,
+                            month,
+                            targetSessions: target,
+                            attendedSessions: 0,
+                            carryOverSessions: leftover + target,
+                            paidAmount: 0,
+                            isPaid: false
                         });
                     }
+                }
+
+                if (missingRows.length > 0) {
+                    await prisma.monthlyBilling.createMany({ data: missingRows });
                 }
             }
         }
 
         return NextResponse.json({
-            message: `${year}년 ${month}월 기준 ${syncedStudents}명 학생의 입금·청구·미납 및 출결 회차 동기화가 완료되었습니다.`
+            message: `${year}년 ${month}월 기준 ${activeStudentIds.length}명 수강생의 월별 정산·청구·미납 및 잔여 회차 동기화가 완료되었습니다.`
         });
     } catch (error: any) {
         console.error('Billing Sync Manage POST Error:', error);
@@ -80,7 +124,9 @@ export async function POST(req: Request) {
 }
 
 /**
- * PATCH: 개별 청구/출결 회차 행 수정 (1회 단가, 목표 회차, 출석 회차, 납부 완료/미납 전환)
+ * PATCH: 개별 청구/출결 회차 행 수정
+ * - ADMIN & OWNER: 1회 단가, 목표 회차, 출석 회차, 납부 완료/미납 전환
+ * - OWNER 전용: 시작일(startDate) 및 잔여 회차(remainingSessions) 직접 입력 반영
  */
 export async function PATCH(req: Request) {
     try {
@@ -100,11 +146,23 @@ export async function PATCH(req: Request) {
             targetSessions,
             attendedSessions,
             isPaid,
-            paidAmount
+            paidAmount,
+            startDate,
+            remainingSessions
         } = body;
 
         if (!billingId) {
             return NextResponse.json({ error: '청구 ID가 필요합니다.' }, { status: 400 });
+        }
+
+        if (
+            role !== 'OWNER' &&
+            (startDate !== undefined || remainingSessions !== undefined)
+        ) {
+            return NextResponse.json(
+                { error: '시작일과 잔여 회차 직접 입력은 대표 원장(OWNER)만 가능합니다.' },
+                { status: 403 }
+            );
         }
 
         const billing = await prisma.monthlyBilling.findUnique({
@@ -116,6 +174,79 @@ export async function PATCH(req: Request) {
             return NextResponse.json({ error: '청구 내역을 찾을 수 없습니다.' }, { status: 404 });
         }
 
+        // 대표 원장이 시작일 또는 잔여 회차를 직접 변경한 경우 Enrollment 기준점 업데이트 후 전체 월별 체인 재계산
+        if (
+            role === 'OWNER' &&
+            (startDate !== undefined || remainingSessions !== undefined)
+        ) {
+            const enrollmentUpdate: any = {};
+            if (feePerSession !== undefined && Number(feePerSession) > 0) {
+                enrollmentUpdate.feePerSession = Math.round(Number(feePerSession));
+            }
+            if (startDate && /^\d{4}-\d{2}-\d{2}/.test(String(startDate).trim())) {
+                enrollmentUpdate.startDate = toUtcNoonFromYmd(String(startDate).trim().slice(0, 10));
+            }
+
+            if (isPaid !== undefined) {
+                const nextTarget =
+                    targetSessions !== undefined
+                        ? Math.max(0, Number(targetSessions))
+                        : billing.targetSessions || billing.enrollment.targetSessionsMonth || 8;
+                await prisma.monthlyBilling.update({
+                    where: { id: billingId },
+                    data: {
+                        isPaid: Boolean(isPaid),
+                        paidAt: isPaid ? billing.paidAt || new Date() : null,
+                        targetSessions: nextTarget,
+                        paidAmount: isPaid ? billing.paidAmount : 0
+                    }
+                });
+            }
+
+            if (
+                remainingSessions !== undefined &&
+                remainingSessions !== null &&
+                remainingSessions !== '' &&
+                !Number.isNaN(Number(remainingSessions))
+            ) {
+                const desiredRem = Math.round(Number(remainingSessions));
+                const manualBase = await calculateManualBaseCarryOver(
+                    billing.enrollmentId,
+                    billing.year,
+                    billing.month,
+                    desiredRem
+                );
+                enrollmentUpdate.settlementBaseYear = billing.year;
+                enrollmentUpdate.settlementBaseMonth = billing.month;
+                enrollmentUpdate.manualBaseCarryOver = manualBase;
+                enrollmentUpdate.carryOverSessions = Math.max(0, desiredRem);
+            }
+
+            if (Object.keys(enrollmentUpdate).length > 0) {
+                await prisma.enrollment.update({
+                    where: { id: billing.enrollmentId },
+                    data: enrollmentUpdate
+                });
+            }
+
+            const now = new Date();
+            const syncEndYear = Math.max(now.getFullYear(), billing.year);
+            const syncEndMonth =
+                syncEndYear === billing.year
+                    ? Math.max(now.getMonth() + 1, billing.month)
+                    : now.getMonth() + 1;
+
+            await syncStudentDepositsAndBillings(
+                billing.enrollment.studentId,
+                syncEndYear,
+                syncEndMonth
+            );
+
+            return NextResponse.json({
+                message: '시작일 및 잔여 회차가 반영되어 월별 정산이 갱신되었습니다.'
+            });
+        }
+
         await prisma.$transaction(async (tx) => {
             if (feePerSession !== undefined && Number(feePerSession) > 0) {
                 await tx.enrollment.update({
@@ -124,7 +255,6 @@ export async function PATCH(req: Request) {
                 });
             }
 
-            // 이전 달 이월 잔여 확인
             const prevBilling = await tx.monthlyBilling.findFirst({
                 where: {
                     enrollmentId: billing.enrollmentId,
@@ -135,12 +265,24 @@ export async function PATCH(req: Request) {
                 },
                 orderBy: [{ year: 'desc' }, { month: 'desc' }]
             });
-            const prevCarry = prevBilling ? prevBilling.carryOverSessions : (billing.enrollment.carryOverSessions || 0);
+            const prevCarry =
+                billing.enrollment.settlementBaseYear === billing.year &&
+                billing.enrollment.settlementBaseMonth === billing.month &&
+                billing.enrollment.manualBaseCarryOver !== null &&
+                billing.enrollment.manualBaseCarryOver !== undefined
+                    ? billing.enrollment.manualBaseCarryOver
+                    : prevBilling
+                    ? prevBilling.carryOverSessions
+                    : billing.enrollment.carryOverSessions || 0;
 
             const nextTarget =
-                targetSessions !== undefined ? Math.max(0, Number(targetSessions)) : billing.targetSessions;
+                targetSessions !== undefined
+                    ? Math.max(0, Number(targetSessions))
+                    : billing.targetSessions;
             const nextAttended =
-                attendedSessions !== undefined ? Math.max(0, Number(attendedSessions)) : billing.attendedSessions;
+                attendedSessions !== undefined
+                    ? Math.max(0, Number(attendedSessions))
+                    : billing.attendedSessions;
             const nextCarryOver = prevCarry + nextTarget - nextAttended;
 
             const updateBillingData: any = {
@@ -152,13 +294,7 @@ export async function PATCH(req: Request) {
             if (isPaid !== undefined) {
                 updateBillingData.isPaid = Boolean(isPaid);
                 updateBillingData.paidAt = isPaid ? billing.paidAt || new Date() : null;
-                if (isPaid && paidAmount === undefined && billing.paidAmount === 0) {
-                    const unitFee =
-                        feePerSession !== undefined
-                            ? Math.round(Number(feePerSession))
-                            : billing.enrollment.feePerSession;
-                    updateBillingData.paidAmount = unitFee * nextTarget;
-                } else if (!isPaid) {
+                if (!isPaid) {
                     updateBillingData.paidAmount = 0;
                 }
             }
@@ -187,7 +323,10 @@ export async function PATCH(req: Request) {
             }
         });
 
-        return NextResponse.json({ billing: refreshed, message: '청구 및 회차 정보가 저장되었습니다.' });
+        return NextResponse.json({
+            billing: refreshed,
+            message: '청구 및 회차 정보가 저장되었습니다.'
+        });
     } catch (error: any) {
         console.error('Billing Manage PATCH Error:', error);
         return NextResponse.json(

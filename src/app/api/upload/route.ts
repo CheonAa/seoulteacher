@@ -30,13 +30,30 @@ export async function POST(req: Request) {
         await mkdir(uploadDir, { recursive: true });
 
         const uploadedFiles = [];
+        const ALLOWED_EXTENSIONS = new Set([
+            '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif',
+            '.xlsx', '.xls', '.docx', '.doc', '.pptx', '.ppt', '.txt', '.zip'
+        ]);
+        const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
 
         for (const file of files) {
+            if (file.size > MAX_FILE_SIZE) {
+                return NextResponse.json({ error: `파일 크기는 15MB 이하만 가능합니다. (${file.name})` }, { status: 400 });
+            }
+
+            const ext = path.extname(file.name).toLowerCase();
+            if (!ALLOWED_EXTENSIONS.has(ext)) {
+                return NextResponse.json({
+                    error: `허용되지 않은 파일 형식입니다. (pdf, 이미지, 문서, 압축파일만 가능합니다: ${file.name})`
+                }, { status: 400 });
+            }
+
             const bytes = await file.arrayBuffer();
             const buffer = Buffer.from(bytes);
 
-            // Create a unique filename to prevent overwriting
-            const uniqueFilename = `${uuidv4()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+            // Create a unique filename to prevent path traversal & overwriting
+            const safeBaseName = path.basename(file.name, ext).replace(/[^a-zA-Z0-9가-힣._-]/g, '_');
+            const uniqueFilename = `${uuidv4()}-${safeBaseName}${ext}`;
             const filePath = path.join(uploadDir, uniqueFilename);
 
             await writeFile(filePath, buffer);

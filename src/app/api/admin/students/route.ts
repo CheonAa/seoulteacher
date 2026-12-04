@@ -3,6 +3,8 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
 import { v4 as uuidv4 } from 'uuid';
+import { toUtcNoonFromYmd } from '@/lib/attendanceDate';
+import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
 
 export async function POST(req: Request) {
     try {
@@ -39,6 +41,46 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: '필수 항목을 모두 입력해주세요.' }, { status: 400 });
         }
 
+        const isOwner = role === 'OWNER';
+        const now = new Date();
+        const curYear = now.getFullYear();
+        const curMonth = now.getMonth() + 1;
+
+        const buildNewEnrollmentData = (enr: any) => {
+            const rawRem =
+                enr.remainingSessions !== undefined && enr.remainingSessions !== ""
+                    ? Number(enr.remainingSessions)
+                    : Number(enr.carryOverSessions || 0);
+            const safeCarry = isOwner && !Number.isNaN(rawRem) ? Math.round(rawRem) : 0;
+            const hasManualRem =
+                isOwner &&
+                ((enr.remainingSessions !== undefined && enr.remainingSessions !== "") ||
+                    Number(enr.carryOverSessions || 0) !== 0);
+
+            return {
+                instructorId: enr.instructorId,
+                subjectName: enr.subjectName,
+                curriculum: enr.curriculum || "KOREAN",
+                period: enr.period || "SEMESTER",
+                gradeGroup: enr.gradeGroup || "ELEM",
+                feePerSession: Number(enr.feePerSession),
+                targetSessionsMonth: Number(enr.targetSessionsMonth),
+                depositorName: enr.depositorName || null,
+                accountNumber: enr.accountNumber || null,
+                carryOverSessions: Math.max(0, safeCarry),
+                carryOverAmount: isOwner ? Number(enr.carryOverAmount) || 0 : 0,
+                settlementBaseYear: hasManualRem ? curYear : null,
+                settlementBaseMonth: hasManualRem ? curMonth : null,
+                manualBaseCarryOver: hasManualRem ? safeCarry : null,
+                startDate:
+                    isOwner && enr.startDate && /^\d{4}-\d{2}-\d{2}/.test(String(enr.startDate).trim())
+                        ? toUtcNoonFromYmd(String(enr.startDate).trim().slice(0, 10))
+                        : new Date(),
+                status: enr.status || "ACTIVE",
+                pausedReason: enr.pausedReason || null
+            };
+        };
+
         // 학생 및 수강 정보 트랜잭션으로 생성 (parents 배열 포함)
         const student = await prisma.$transaction(async (tx) => {
             let existingStudent = null;
@@ -54,20 +96,7 @@ export async function POST(req: Request) {
                     await tx.enrollment.create({
                         data: {
                             studentId: existingStudent.id,
-                            instructorId: enr.instructorId,
-                            subjectName: enr.subjectName,
-                            curriculum: enr.curriculum || "KOREAN",
-                            period: enr.period || "SEMESTER",
-                            gradeGroup: enr.gradeGroup || "ELEM",
-                            feePerSession: Number(enr.feePerSession),
-                            targetSessionsMonth: Number(enr.targetSessionsMonth),
-                            depositorName: enr.depositorName || null,
-                            accountNumber: enr.accountNumber || null,
-                            carryOverSessions: Number(enr.carryOverSessions) || 0,
-                            carryOverAmount: Number(enr.carryOverAmount) || 0,
-                            startDate: enr.startDate ? new Date(enr.startDate) : new Date(),
-                            status: enr.status || "ACTIVE",
-                            pausedReason: enr.pausedReason || null
+                            ...buildNewEnrollmentData(enr)
                         } as any
                     });
                 }
@@ -121,24 +150,9 @@ export async function POST(req: Request) {
                         })) : []
                     },
                     enrollments: {
-                        create: enrollments.map((enr: any) => ({
-                            instructorId: enr.instructorId,
-                            subjectName: enr.subjectName,
-                            curriculum: enr.curriculum || "KOREAN",
-                            period: enr.period || "SEMESTER",
-                            gradeGroup: enr.gradeGroup || "ELEM",
-                            feePerSession: Number(enr.feePerSession),
-                            targetSessionsMonth: Number(enr.targetSessionsMonth),
-                            depositorName: enr.depositorName || null,
-                            accountNumber: enr.accountNumber || null,
-                            carryOverSessions: Number(enr.carryOverSessions) || 0,
-                            carryOverAmount: Number(enr.carryOverAmount) || 0,
-                            startDate: enr.startDate ? new Date(enr.startDate) : new Date(),
-                            status: enr.status || "ACTIVE",
-                            pausedReason: enr.pausedReason || null
-                        }))
+                        create: enrollments.map((enr: any) => buildNewEnrollmentData(enr))
                     }
-                } as any, // Bypass strict TS check for new schema fields not yet generated
+                } as any,
                 include: {
                     enrollments: true,
                     parents: true
@@ -146,6 +160,10 @@ export async function POST(req: Request) {
             });
             return newStudent;
         });
+
+        if (student?.id) {
+            await syncStudentDepositsAndBillings(student.id, curYear, curMonth);
+        }
 
         return NextResponse.json({ message: '학생 등록 완료', student });
     } catch (error) {

@@ -14,7 +14,7 @@ import {
     subMonths,
     getDay
 } from "date-fns";
-import { Users, ChevronLeft, ChevronRight, CalendarDays, Check } from "lucide-react";
+import { Users, ChevronLeft, ChevronRight, CalendarDays, Check, SlidersHorizontal, Save, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 const getWeekInterval = (date: Date) => ({
@@ -25,6 +25,7 @@ const getWeekInterval = (date: Date) => ({
 export type RosterEnrollment = {
     id: string;
     subjectName: string;
+    startDateStr?: string;
     remainingSessions?: number;
     attendedSessions?: number;
     targetSessions?: number;
@@ -117,6 +118,41 @@ export default function AttendanceRoster({
 
     const [optimisticOverrides, setOptimisticOverrides] = useState<Record<string, string>>({});
     const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
+
+    // 대표원장 전용 시작일·잔여회차 모달
+    const [ownerEditTarget, setOwnerEditTarget] = useState<{
+        enrollmentId: string;
+        studentName: string;
+        subjectName: string;
+        startDate: string;
+        remainingSessions: string;
+    } | null>(null);
+    const [savingOwnerBase, setSavingOwnerBase] = useState(false);
+
+    const handleSaveOwnerBase = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!ownerEditTarget || role !== "OWNER") return;
+        setSavingOwnerBase(true);
+        try {
+            const res = await fetch("/api/admin/enrollment/settlement-base", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    enrollmentId: ownerEditTarget.enrollmentId,
+                    startDate: ownerEditTarget.startDate,
+                    remainingSessions: Number(ownerEditTarget.remainingSessions)
+                })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "저장 실패");
+            setOwnerEditTarget(null);
+            router.refresh();
+        } catch (err: any) {
+            alert(err.message || "저장 중 오류가 발생했습니다.");
+        } finally {
+            setSavingOwnerBase(false);
+        }
+    };
 
     useEffect(() => {
         setOptimisticOverrides({});
@@ -513,15 +549,47 @@ export default function AttendanceRoster({
                                                     <td className="px-2 py-1.5 text-center text-xs border-r border-slate-100 whitespace-nowrap">
                                                         {remaining === null ? (
                                                             <span className="text-slate-400">-</span>
-                                                        ) : (
-                                                            <span
-                                                                className={`font-bold ${
-                                                                    remaining <= 0
-                                                                        ? "text-red-600"
-                                                                        : "text-blue-600"
+                                                        ) : role === "OWNER" ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setOwnerEditTarget({
+                                                                        enrollmentId: enr.id,
+                                                                        studentName: enr.student.name,
+                                                                        subjectName: enr.subjectName,
+                                                                        startDate:
+                                                                            enr.startDateStr ||
+                                                                            new Date().toISOString().slice(0, 10),
+                                                                        remainingSessions: String(remaining)
+                                                                    })
+                                                                }
+                                                                title="대표 원장 전용: 클릭하여 시작일 및 잔여 회차 직접 설정"
+                                                                className={`px-2 py-0.5 rounded-full font-bold border hover:ring-2 hover:ring-indigo-300 transition-all ${
+                                                                    remaining >= 2
+                                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                                        : remaining === 1
+                                                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                                        : "bg-red-50 text-red-700 border-red-200"
                                                                 }`}
                                                             >
-                                                                {remaining <= 0 ? `${remaining}회` : `잔여 ${remaining}회`}
+                                                                잔여 {remaining}회
+                                                            </button>
+                                                        ) : (
+                                                            <span
+                                                                title={
+                                                                    enr.startDateStr
+                                                                        ? `시작일: ${enr.startDateStr}`
+                                                                        : undefined
+                                                                }
+                                                                className={`inline-block px-2 py-0.5 rounded-full font-bold border ${
+                                                                    remaining >= 2
+                                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                                        : remaining === 1
+                                                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                                        : "bg-red-50 text-red-700 border-red-200"
+                                                                }`}
+                                                            >
+                                                                잔여 {remaining}회
                                                             </span>
                                                         )}
                                                     </td>
@@ -589,6 +657,90 @@ export default function AttendanceRoster({
                             </div>
                         </div>
                     ))}
+                </div>
+            )}
+
+            {ownerEditTarget && role === "OWNER" && (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+                    <form
+                        onSubmit={handleSaveOwnerBase}
+                        className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden"
+                    >
+                        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-indigo-50/60">
+                            <div className="flex items-center gap-2">
+                                <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+                                <h3 className="text-base font-bold text-slate-900">
+                                    시작일 · 잔여 회차 직접 설정
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setOwnerEditTarget(null)}
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-4">
+                            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600">
+                                <div className="font-bold text-slate-900 text-sm">
+                                    {ownerEditTarget.studentName} 학생
+                                </div>
+                                <div className="mt-0.5">{ownerEditTarget.subjectName}</div>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    수강 / 정산 시작일
+                                </label>
+                                <input
+                                    type="date"
+                                    required
+                                    value={ownerEditTarget.startDate}
+                                    onChange={(e) =>
+                                        setOwnerEditTarget({
+                                            ...ownerEditTarget,
+                                            startDate: e.target.value
+                                        })
+                                    }
+                                    className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white text-black"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    현재 잔여 회차 (회)
+                                </label>
+                                <input
+                                    type="number"
+                                    required
+                                    value={ownerEditTarget.remainingSessions}
+                                    onChange={(e) =>
+                                        setOwnerEditTarget({
+                                            ...ownerEditTarget,
+                                            remainingSessions: e.target.value
+                                        })
+                                    }
+                                    className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-bold bg-white text-black"
+                                />
+                            </div>
+                        </div>
+                        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setOwnerEditTarget(null)}
+                                className="px-3.5 py-1.5 border border-slate-300 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50"
+                            >
+                                취소
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={savingOwnerBase}
+                                className="inline-flex items-center gap-1 px-4 py-1.5 rounded-md text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50"
+                            >
+                                <Save className="w-3.5 h-3.5" />
+                                {savingOwnerBase ? "저장 중..." : "저장"}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
         </div>

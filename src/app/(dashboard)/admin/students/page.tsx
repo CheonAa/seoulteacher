@@ -1,7 +1,9 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
-import { Users, Search } from "lucide-react";
+import { extractDateYmd } from "@/lib/attendanceDate";
+import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
+import { Users } from "lucide-react";
 import StudentTable from "./StudentTable";
 import Link from "next/link";
 
@@ -11,24 +13,26 @@ export default async function AdminStudentsPage() {
 
     const role = session.user.role;
     let studentWhereClause = {};
+    let currentUserId = session.user.id;
 
-    if (role === 'INSTRUCTOR') {
-        const user = await prisma.user.findUnique({
-            where: { email: session.user.email },
-            select: { id: true }
-        });
-        if (user) {
-            studentWhereClause = {
-                enrollments: {
-                    some: {
-                        instructorId: user.id
-                    }
-                }
-            };
-        }
+    const currentUser = await prisma.user.findUnique({
+        where: { email: session.user.email },
+        select: { id: true }
+    });
+    if (currentUser) {
+        currentUserId = currentUser.id;
     }
 
-    // Fetch students with their enrollments and instructor
+    if (role === "INSTRUCTOR" && currentUser) {
+        studentWhereClause = {
+            enrollments: {
+                some: {
+                    instructorId: currentUser.id
+                }
+            }
+        };
+    }
+
     const rawStudents = await prisma.student.findMany({
         where: studentWhereClause,
         include: {
@@ -36,35 +40,59 @@ export default async function AdminStudentsPage() {
                 include: {
                     instructor: {
                         select: { id: true, name: true }
-                    }
+                    },
+                    monthlyBillings: true
                 }
             }
         },
         orderBy: {
-            name: 'asc'
+            name: "asc"
         }
     });
 
-    const students = rawStudents.map((s) => ({
-        ...s,
-        enrollments: s.enrollments.map((e) => ({
-            ...e,
-            startDate: e.startDate ? e.startDate.toISOString() : null
-        }))
-    }));
+    const students = rawStudents.map((s) => {
+        const visibleEnrollments =
+            role === "INSTRUCTOR"
+                ? s.enrollments.filter((e) => e.instructorId === currentUserId)
+                : s.enrollments;
+
+        return {
+            ...s,
+            enrollments: visibleEnrollments.map((e) => {
+                const chainInfo = computeEnrollmentBillingChain(e, e.monthlyBillings);
+                return {
+                    id: e.id,
+                    instructorId: e.instructorId,
+                    subjectName: e.subjectName,
+                    instructor: e.instructor,
+                    feePerSession: e.feePerSession,
+                    targetSessionsMonth: e.targetSessionsMonth,
+                    depositorName: e.depositorName,
+                    startDate: e.startDate ? extractDateYmd(e.startDate) : null,
+                    remainingSessions: chainInfo.currentRemainingSessions,
+                    hasManualBaseline: chainInfo.hasManualBaseline
+                };
+            })
+        };
+    });
 
     const instructors = await prisma.user.findMany({
-        where: { role: 'INSTRUCTOR' },
+        where: { role: "INSTRUCTOR" },
         select: { id: true, name: true },
-        orderBy: { name: 'asc' }
+        orderBy: { name: "asc" }
     });
 
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                    학생 관리
-                </h1>
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                        학생 관리
+                    </h1>
+                    <p className="text-sm text-slate-500 mt-0.5">
+                        수강생별 과목·시작일 및 실시간 잔여 회차를 확인합니다.
+                    </p>
+                </div>
                 <Link
                     href="/admin/students/new"
                     className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
@@ -82,10 +110,10 @@ export default async function AdminStudentsPage() {
                 </div>
 
                 <StudentTable
-                    initialStudents={students}
+                    initialStudents={students as any}
                     instructors={instructors}
-                    currentUserId={session.user.id}
-                    currentUserRole={session.user.role}
+                    currentUserId={currentUserId}
+                    currentUserRole={role}
                 />
             </div>
         </div>

@@ -3,7 +3,10 @@ import StudentForm from '../../new/StudentForm';
 import { UserCheck, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { computeEnrollmentBillingChain } from '@/lib/depositBillingSync';
 
 export const metadata: Metadata = {
     title: '학생 정보 수정 | 관리자 대시보드',
@@ -11,25 +14,45 @@ export const metadata: Metadata = {
 
 export default async function EditStudentPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
-    // 1. Load instructor data for the dropdown
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+        redirect('/login');
+    }
+
+    const role = session.user.role || 'INSTRUCTOR';
+
     const instructors = await prisma.user.findMany({
         where: { role: 'INSTRUCTOR' },
         select: { id: true, name: true, email: true },
         orderBy: { name: 'asc' }
     });
 
-    // 2. Load student data for pre-filling
     const student = await prisma.student.findUnique({
         where: { id: id },
         include: {
             parents: true,
-            enrollments: true,
+            enrollments: {
+                include: {
+                    monthlyBillings: true
+                }
+            },
         }
     });
 
     if (!student) {
         notFound();
     }
+
+    const enrichedStudent = {
+        ...student,
+        enrollments: student.enrollments.map((enr) => {
+            const chainInfo = computeEnrollmentBillingChain(enr, enr.monthlyBillings);
+            return {
+                ...enr,
+                currentRemainingSessions: chainInfo.currentRemainingSessions
+            };
+        })
+    };
 
     return (
         <div className="space-y-6 max-w-5xl mx-auto">
@@ -45,12 +68,17 @@ export default async function EditStudentPage({ params }: { params: Promise<{ id
                         <UserCheck className="w-6 h-6 text-blue-600" />
                         학생 정보 수정
                     </h1>
-                    <p className="text-slate-500 mt-1">기존에 등록된 학생, 학부모 및 차량 탑승 정보를 수정합니다.</p>
+                    <p className="text-slate-500 mt-1">기존에 등록된 학생, 학부모 및 수강 정보를 수정합니다.</p>
                 </div>
             </div>
 
             <div className="bg-white p-2 shadow rounded-lg border border-slate-200">
-                <StudentForm instructors={instructors} isEdit={true} initialData={student} />
+                <StudentForm
+                    instructors={instructors}
+                    isEdit={true}
+                    initialData={enrichedStudent}
+                    userRole={role}
+                />
             </div>
         </div>
     );

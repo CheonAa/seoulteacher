@@ -9,6 +9,133 @@ export interface SplitMatchItem {
     amount: number;
 }
 
+export interface ComputedBillingChainItem {
+    billingId: string;
+    year: number;
+    month: number;
+    prevCarryOver: number;
+    targetSessions: number;
+    attendedSessions: number;
+    effectiveRemaining: number;
+    isPaid: boolean;
+    paidAmount: number;
+}
+
+/**
+ * 단일 Enrollment의 월별 청구 내역 배열로부터
+ * 전월이월(prevCarryOver) 및 납부 기준 실질 잔여 회차(effectiveRemaining) 체인을 일관되게 계산합니다.
+ * 관리자·강사·원장 모든 화면에서 동일한 잔여 회차를 보여주기 위한 공통 함수입니다.
+ */
+export function computeEnrollmentBillingChain(
+    enrollment: {
+        carryOverSessions?: number | null;
+        targetSessionsMonth?: number | null;
+        settlementBaseYear?: number | null;
+        settlementBaseMonth?: number | null;
+        manualBaseCarryOver?: number | null;
+    },
+    billings: {
+        id: string;
+        year: number;
+        month: number;
+        targetSessions: number;
+        attendedSessions: number;
+        carryOverSessions: number;
+        isPaid: boolean;
+        paidAmount?: number | null;
+    }[]
+): {
+    chain: ComputedBillingChainItem[];
+    byBillingId: Map<string, ComputedBillingChainItem>;
+    currentRemainingSessions: number;
+    latestAttendedSessions: number;
+    latestTargetSessions: number;
+    hasManualBaseline: boolean;
+} {
+    const hasManualBaseline =
+        enrollment.settlementBaseYear !== null &&
+        enrollment.settlementBaseYear !== undefined &&
+        enrollment.settlementBaseMonth !== null &&
+        enrollment.settlementBaseMonth !== undefined &&
+        enrollment.manualBaseCarryOver !== null &&
+        enrollment.manualBaseCarryOver !== undefined;
+
+    const baseYm = hasManualBaseline
+        ? `${enrollment.settlementBaseYear}-${String(enrollment.settlementBaseMonth).padStart(2, '0')}`
+        : null;
+
+    const asc = [...billings].sort((a, b) =>
+        a.year !== b.year ? a.year - b.year : a.month - b.month
+    );
+
+    const chain: ComputedBillingChainItem[] = [];
+    const byBillingId = new Map<string, ComputedBillingChainItem>();
+
+    if (asc.length === 0) {
+        const fallbackRem = hasManualBaseline
+            ? enrollment.manualBaseCarryOver!
+            : enrollment.carryOverSessions || 0;
+        return {
+            chain,
+            byBillingId,
+            currentRemainingSessions: fallbackRem,
+            attendedSessions: 0,
+            latestAttendedSessions: 0,
+            latestTargetSessions: enrollment.targetSessionsMonth || 8,
+            hasManualBaseline
+        } as any;
+    }
+
+    let running = enrollment.carryOverSessions || 0;
+
+    for (let i = 0; i < asc.length; i++) {
+        const cur = asc[i];
+        const curYm = `${cur.year}-${String(cur.month).padStart(2, '0')}`;
+
+        if (hasManualBaseline && curYm === baseYm) {
+            running = enrollment.manualBaseCarryOver!;
+        }
+
+        const prevCarryOver = running;
+        const credited = cur.isPaid ? cur.targetSessions : 0;
+        const effectiveRemaining = prevCarryOver + credited - cur.attendedSessions;
+
+        const item: ComputedBillingChainItem = {
+            billingId: cur.id,
+            year: cur.year,
+            month: cur.month,
+            prevCarryOver,
+            targetSessions: cur.targetSessions,
+            attendedSessions: cur.attendedSessions,
+            effectiveRemaining,
+            isPaid: cur.isPaid,
+            paidAmount: cur.paidAmount || 0
+        };
+
+        chain.push(item);
+        byBillingId.set(cur.id, item);
+
+        if (baseYm && curYm >= baseYm) {
+            running = effectiveRemaining;
+        } else {
+            running =
+                cur.isPaid || cur.targetSessions === 0
+                    ? effectiveRemaining
+                    : Math.max(0, effectiveRemaining);
+        }
+    }
+
+    const latest = chain[chain.length - 1];
+    return {
+        chain,
+        byBillingId,
+        currentRemainingSessions: latest.effectiveRemaining,
+        latestAttendedSessions: latest.attendedSessions,
+        latestTargetSessions: latest.targetSessions,
+        hasManualBaseline
+    };
+}
+
 const DEFAULT_INSTRUCTOR_SUBJECTS: Record<
     string,
     {
@@ -86,11 +213,9 @@ export function resolveInstructorUser(
     const trimmed = rawNameOrId.trim();
     if (!trimmed) return null;
 
-    // 1. ID 매칭
     const byId = instructors.find((i) => i.id === trimmed);
     if (byId) return byId;
 
-    // 2. 별칭 정규화 (Thomas -> 토마스, 유재숙 -> 유재숙(수학))
     let normalized = trimmed;
     if (/^thomas$/i.test(normalized)) normalized = '토마스';
     if (normalized === '유재숙') normalized = '유재숙(수학)';
@@ -258,9 +383,188 @@ export async function ensureStudentAndEnrollment(
     };
 }
 
+function collectEnrollmentDepositsForStudent(
+    student: { id: string; name: string; enrollments: { length: number } },
+    enrollment: {
+        id: string;
+        instructorId: string;
+        instructor: { name: string };
+    },
+    candidateDeposits: {
+        studentId: string | null;
+        matchedStudentName: string | null;
+        instructorId: string | null;
+        amount: number;
+        depositDate: Date;
+        billingYear: number | null;
+        billingMonth: number | null;
+        splitJson: string | null;
+    }[]
+) {
+    const enrollmentDeposits: {
+        year: number;
+        month: number;
+        amount: number;
+        depositDate: Date;
+    }[] = [];
+
+    for (const dep of candidateDeposits) {
+        const depYear = dep.billingYear || dep.depositDate.getUTCFullYear();
+        const depMonth = dep.billingMonth || dep.depositDate.getUTCMonth() + 1;
+
+        if (dep.splitJson) {
+            try {
+                const splits: SplitMatchItem[] = JSON.parse(dep.splitJson);
+                if (Array.isArray(splits) && splits.length > 0) {
+                    for (const sp of splits) {
+                        const nameMatches =
+                            sp.studentId === student.id ||
+                            sp.studentName?.trim() === student.name;
+                        const instMatches =
+                            sp.instructorId === enrollment.instructorId ||
+                            sp.instructorName === enrollment.instructor.name ||
+                            (sp.instructorName === '유재숙' &&
+                                enrollment.instructor.name === '유재숙(수학)') ||
+                            (sp.instructorName?.toLowerCase() === 'thomas' &&
+                                enrollment.instructor.name === '토마스');
+
+                        if (nameMatches && (instMatches || student.enrollments.length === 1)) {
+                            enrollmentDeposits.push({
+                                year: depYear,
+                                month: depMonth,
+                                amount: Number(sp.amount) || 0,
+                                depositDate: dep.depositDate
+                            });
+                        }
+                    }
+                    continue;
+                }
+            } catch {
+                // ignore malformed splitJson
+            }
+        }
+
+        if (
+            dep.matchedStudentName &&
+            dep.matchedStudentName.includes('/') &&
+            dep.matchedStudentName.includes(student.name)
+        ) {
+            if (
+                !dep.instructorId ||
+                dep.instructorId === enrollment.instructorId ||
+                student.enrollments.length === 1
+            ) {
+                const escaped = student.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const m = dep.matchedStudentName.match(new RegExp(escaped + '\\(([0-9,]+)'));
+                const parsedAmt = m && m[1] ? Number(m[1].replace(/,/g, '')) : dep.amount;
+                enrollmentDeposits.push({
+                    year: depYear,
+                    month: depMonth,
+                    amount: parsedAmt,
+                    depositDate: dep.depositDate
+                });
+            }
+            continue;
+        }
+
+        const isSameStudent =
+            dep.studentId === student.id || dep.matchedStudentName?.trim() === student.name;
+        const isSameInstructor =
+            dep.instructorId === enrollment.instructorId ||
+            (!dep.instructorId && student.enrollments.length === 1) ||
+            student.enrollments.length === 1;
+
+        if (isSameStudent && isSameInstructor) {
+            enrollmentDeposits.push({
+                year: depYear,
+                month: depMonth,
+                amount: dep.amount,
+                depositDate: dep.depositDate
+            });
+        }
+    }
+
+    return enrollmentDeposits;
+}
+
+/**
+ * 대표 원장이 특정 연월(targetYear, targetMonth) 기준으로 원하는 잔여 회차(desiredRemaining)를 입력했을 때,
+ * 해당 월의 실제 입금 충전 회차와 출석 회차를 반영하여 저장해야 할 기초 이월값(manualBaseCarryOver)을 산출합니다.
+ */
+export async function calculateManualBaseCarryOver(
+    enrollmentId: string,
+    targetYear: number,
+    targetMonth: number,
+    desiredRemaining: number
+): Promise<number> {
+    const enrollment = await prisma.enrollment.findUnique({
+        where: { id: enrollmentId },
+        include: {
+            student: { include: { enrollments: { select: { id: true } } } },
+            instructor: { select: { id: true, name: true } },
+            attendances: { where: { status: { in: ['PRESENT', 'EXCUSED'] } } },
+            monthlyBillings: {
+                where: { year: targetYear, month: targetMonth }
+            }
+        }
+    });
+
+    if (!enrollment) return desiredRemaining;
+
+    const candidateDeposits = await prisma.depositRecord.findMany({
+        where: {
+            reconciliationStatus: '입금확인',
+            OR: [
+                { studentId: enrollment.studentId },
+                { matchedStudentName: { contains: enrollment.student.name } },
+                { splitJson: { contains: enrollment.student.name } }
+            ]
+        },
+        orderBy: [{ depositDate: 'asc' }, { createdAt: 'asc' }]
+    });
+
+    const enrollmentDeposits = collectEnrollmentDepositsForStudent(
+        enrollment.student,
+        enrollment,
+        candidateDeposits
+    );
+
+    let creditedInMonth = 0;
+    for (const ed of enrollmentDeposits) {
+        if (ed.year === targetYear && ed.month === targetMonth) {
+            creditedInMonth += estimateSessionsForDeposit(ed.amount, enrollment);
+        }
+    }
+
+    const existingMonthBilling = enrollment.monthlyBillings[0];
+    if (
+        creditedInMonth === 0 &&
+        existingMonthBilling &&
+        existingMonthBilling.isPaid &&
+        existingMonthBilling.paidAmount === 0
+    ) {
+        creditedInMonth = existingMonthBilling.targetSessions || enrollment.targetSessionsMonth || 8;
+    }
+
+    const targetYm = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+    const seenDays = new Set<string>();
+    let attendedInMonth = 0;
+    for (const att of enrollment.attendances) {
+        const ymd = extractDateYmd(att.date);
+        if (seenDays.has(ymd)) continue;
+        seenDays.add(ymd);
+        if (ymd.slice(0, 7) === targetYm) {
+            attendedInMonth += 1;
+        }
+    }
+
+    // prevCarryOver + creditedInMonth - attendedInMonth = desiredRemaining
+    return desiredRemaining + attendedInMonth - creditedInMonth;
+}
+
 /**
  * 복수(또는 단일) 학생의 모든 Enrollment에 대해
- * 통장/현금 입금 내역(DepositRecord)과 일별 출결(Attendance)을 결합하여
+ * 통장/현금 입금 내역(DepositRecord), 일별 출결(Attendance), 그리고 대표 원장의 수동 정산 기준(settlementBase)을 결합하여
  * 월별 청구/납부/미납 및 잔여(이월) 회차(MonthlyBilling)를 일괄 재계산합니다.
  */
 export async function syncMultipleStudentsDepositsAndBillings(
@@ -294,9 +598,8 @@ export async function syncMultipleStudentsDepositsAndBillings(
     });
 
     const now = new Date();
-    const targetEndYear = upToYear || now.getFullYear();
-    const targetEndMonth = upToMonth || now.getMonth() + 1;
-    const targetTotalMonths = targetEndYear * 12 + targetEndMonth;
+    const defaultEndYear = upToYear || now.getFullYear();
+    const defaultEndMonth = upToMonth || now.getMonth() + 1;
 
     const affectedEnrollmentIds: string[] = [];
     const newBillingRows: {
@@ -324,93 +627,37 @@ export async function syncMultipleStudentsDepositsAndBillings(
         for (const enrollment of student.enrollments) {
             affectedEnrollmentIds.push(enrollment.id);
 
-            const enrollmentDeposits: {
-                year: number;
-                month: number;
-                amount: number;
-                depositDate: Date;
-            }[] = [];
+            const enrollmentDeposits = collectEnrollmentDepositsForStudent(
+                student,
+                enrollment,
+                candidateDeposits
+            );
 
-            for (const dep of candidateDeposits) {
-                const depYear = dep.billingYear || dep.depositDate.getUTCFullYear();
-                const depMonth = dep.billingMonth || dep.depositDate.getUTCMonth() + 1;
+            const hasManualBase =
+                enrollment.settlementBaseYear !== null &&
+                enrollment.settlementBaseYear !== undefined &&
+                enrollment.settlementBaseMonth !== null &&
+                enrollment.settlementBaseMonth !== undefined &&
+                enrollment.manualBaseCarryOver !== null &&
+                enrollment.manualBaseCarryOver !== undefined;
 
-                // 1. splitJson 분할 매칭 확인
-                if (dep.splitJson) {
-                    try {
-                        const splits: SplitMatchItem[] = JSON.parse(dep.splitJson);
-                        if (Array.isArray(splits) && splits.length > 0) {
-                            for (const sp of splits) {
-                                const nameMatches =
-                                    sp.studentId === student.id ||
-                                    sp.studentName?.trim() === student.name;
-                                const instMatches =
-                                    sp.instructorId === enrollment.instructorId ||
-                                    sp.instructorName === enrollment.instructor.name ||
-                                    (sp.instructorName === '유재숙' &&
-                                        enrollment.instructor.name === '유재숙(수학)') ||
-                                    (sp.instructorName?.toLowerCase() === 'thomas' &&
-                                        enrollment.instructor.name === '토마스');
+            const manualBaseYm = hasManualBase
+                ? `${enrollment.settlementBaseYear}-${String(enrollment.settlementBaseMonth).padStart(2, '0')}`
+                : null;
 
-                                if (nameMatches && (instMatches || student.enrollments.length === 1)) {
-                                    enrollmentDeposits.push({
-                                        year: depYear,
-                                        month: depMonth,
-                                        amount: Number(sp.amount) || 0,
-                                        depositDate: dep.depositDate
-                                    });
-                                }
-                            }
-                            continue;
-                        }
-                    } catch {
-                        // ignore malformed splitJson
-                    }
-                }
-
-                // 2. 복합 표기 "박지효(11,000,000₫) / 박준영(11,000,000₫)" 처리
-                if (
-                    dep.matchedStudentName &&
-                    dep.matchedStudentName.includes('/') &&
-                    dep.matchedStudentName.includes(student.name)
-                ) {
-                    if (
-                        !dep.instructorId ||
-                        dep.instructorId === enrollment.instructorId ||
-                        student.enrollments.length === 1
-                    ) {
-                        const escaped = student.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                        const m = dep.matchedStudentName.match(new RegExp(escaped + '\\(([0-9,]+)'));
-                        const parsedAmt = m && m[1] ? Number(m[1].replace(/,/g, '')) : dep.amount;
-                        enrollmentDeposits.push({
-                            year: depYear,
-                            month: depMonth,
-                            amount: parsedAmt,
-                            depositDate: dep.depositDate
-                        });
-                    }
-                    continue;
-                }
-
-                // 3. 일반 단일 매칭
-                const isSameStudent =
-                    dep.studentId === student.id || dep.matchedStudentName?.trim() === student.name;
-                const isSameInstructor =
-                    dep.instructorId === enrollment.instructorId ||
-                    (!dep.instructorId && student.enrollments.length === 1) ||
-                    student.enrollments.length === 1;
-
-                if (isSameStudent && isSameInstructor) {
-                    enrollmentDeposits.push({
-                        year: depYear,
-                        month: depMonth,
-                        amount: dep.amount,
-                        depositDate: dep.depositDate
-                    });
-                }
+            let targetEndYear = defaultEndYear;
+            let targetEndMonth = defaultEndMonth;
+            if (
+                hasManualBase &&
+                (enrollment.settlementBaseYear! > targetEndYear ||
+                    (enrollment.settlementBaseYear === targetEndYear &&
+                        enrollment.settlementBaseMonth! > targetEndMonth))
+            ) {
+                targetEndYear = enrollment.settlementBaseYear!;
+                targetEndMonth = enrollment.settlementBaseMonth!;
             }
+            const targetTotalMonths = targetEndYear * 12 + targetEndMonth;
 
-            // 하루 단위 중복 방어(동일 날짜 PRESENT/EXCUSED 1회로 집계) + 월별 집계
             const attendanceByYm = new Map<string, number>();
             const seenDays = new Set<string>();
             let firstAttendanceYm = '';
@@ -426,7 +673,6 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 }
             }
 
-            // 입금 월별 집계
             const depositByYm = new Map<
                 string,
                 { totalAmount: number; totalSessions: number; latestDate: Date }
@@ -450,7 +696,6 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 }
             }
 
-            // 기존 MonthlyBilling 맵
             const existingBillingMap = new Map<string, (typeof enrollment.monthlyBillings)[number]>();
             for (const b of enrollment.monthlyBillings) {
                 const ym = `${b.year}-${String(b.month).padStart(2, '0')}`;
@@ -458,6 +703,7 @@ export async function syncMultipleStudentsDepositsAndBillings(
             }
 
             let minYm = `${targetEndYear}-${String(targetEndMonth).padStart(2, '0')}`;
+            if (manualBaseYm && manualBaseYm < minYm) minYm = manualBaseYm;
             for (const ym of depositByYm.keys()) {
                 if (ym < minYm) minYm = ym;
             }
@@ -468,7 +714,7 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 if (ym < minYm) minYm = ym;
             }
 
-            let maxActivityYm = '';
+            let maxActivityYm = manualBaseYm || '';
             for (const ym of depositByYm.keys()) {
                 if (ym > maxActivityYm) maxActivityYm = ym;
             }
@@ -476,7 +722,8 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 if (ym > maxActivityYm) maxActivityYm = ym;
             }
 
-            let isRecentlyActiveForTarget = enrollment.status === 'ACTIVE' && depositByYm.size === 0;
+            let isRecentlyActiveForTarget =
+                enrollment.status === 'ACTIVE' && (depositByYm.size === 0 || hasManualBase);
             if (maxActivityYm) {
                 const [maxY, maxM] = maxActivityYm.split('-').map(Number);
                 const diffMonths = targetTotalMonths - (maxY * 12 + maxM);
@@ -496,13 +743,18 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 const dbAttendedCount = attendanceByYm.get(ym);
                 const existing = existingBillingMap.get(ym);
 
+                // 대표 원장이 직접 설정한 정산 기준 연월에 도달하면 기초 이월 회차를 기준값으로 재설정
+                const isAtOrAfterManualBase = Boolean(manualBaseYm && ym >= manualBaseYm);
+                if (manualBaseYm && ym === manualBaseYm) {
+                    runningCarryOver = enrollment.manualBaseCarryOver!;
+                }
+
                 const isCurrentTargetMonth = curY === targetEndYear && curM === targetEndMonth;
                 const isPastMonth = !isCurrentTargetMonth;
                 const monthlyStandardSessions = enrollment.targetSessionsMonth || 8;
 
                 let attendedSessions = 0;
-                if (firstAttendanceYm && ym >= firstAttendanceYm) {
-                    // 실제 출결 데이터가 존재하는 구간(최초 출결월 이후)은 실제 출석 일수(0일 포함)를 정확히 반영
+                if (isAtOrAfterManualBase || (firstAttendanceYm && ym >= firstAttendanceYm)) {
                     attendedSessions = dbAttendedCount ?? 0;
                 } else if (dbAttendedCount !== undefined && dbAttendedCount > 0) {
                     attendedSessions = dbAttendedCount;
@@ -554,7 +806,12 @@ export async function syncMultipleStudentsDepositsAndBillings(
 
                     if (hasEnoughCarryOver) {
                         const carryOverSessions = runningCarryOver - attendedSessions;
-                        if (existing || attendedSessions > 0 || isCurrentTargetMonth) {
+                        if (
+                            existing ||
+                            attendedSessions > 0 ||
+                            isCurrentTargetMonth ||
+                            isAtOrAfterManualBase
+                        ) {
                             newBillingRows.push({
                                 enrollmentId: enrollment.id,
                                 year: curY,
@@ -571,6 +828,7 @@ export async function syncMultipleStudentsDepositsAndBillings(
                     } else if (
                         (isCurrentTargetMonth && isRecentlyActiveForTarget) ||
                         runningCarryOver - attendedSessions < 0 ||
+                        isAtOrAfterManualBase ||
                         (existing && (!firstAttendanceYm || ym < firstAttendanceYm))
                     ) {
                         const baseTarget = enrollment.targetSessionsMonth || 8;
@@ -592,9 +850,13 @@ export async function syncMultipleStudentsDepositsAndBillings(
                             paidAt: null
                         });
 
-                        runningCarryOver = isCurrentTargetMonth
-                            ? carryOverSessions
-                            : Math.max(0, runningCarryOver - attendedSessions);
+                        if (isAtOrAfterManualBase) {
+                            runningCarryOver = runningCarryOver - attendedSessions;
+                        } else {
+                            runningCarryOver = isCurrentTargetMonth
+                                ? carryOverSessions
+                                : Math.max(0, runningCarryOver - attendedSessions);
+                        }
                     }
                 }
 

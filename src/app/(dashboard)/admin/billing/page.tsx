@@ -1,39 +1,38 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { extractDateYmd } from "@/lib/attendanceDate";
+import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
 import BillingClientTabs from "./BillingClientTabs";
 import { BillingSessionItem } from "./BillingSessionStatusTable";
+import { EnrollmentBaselineItem } from "./SettlementBaselineTable";
 
 export default async function BillingPage() {
     const session = await getServerSession(authOptions);
     const role = session?.user?.role || "";
     const currentUserId = session?.user?.id || "";
 
-    // 강사(INSTRUCTOR)에게 수강료 관리 메뉴 보기 권한이 부여된 경우 본인 담당 내역만 필터링 가능
     const isInstructorOnly = role === "INSTRUCTOR";
+    const now = new Date();
+    const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
-    const [rawBillings, rawDeposits, instructors, students] = await Promise.all([
-        prisma.monthlyBilling.findMany({
-            where: isInstructorOnly
-                ? { enrollment: { instructorId: currentUserId } }
-                : undefined,
+    const [rawEnrollments, rawDeposits, instructors, students] = await Promise.all([
+        prisma.enrollment.findMany({
+            where: isInstructorOnly ? { instructorId: currentUserId } : undefined,
             include: {
-                enrollment: {
-                    include: {
-                        student: true,
-                        instructor: { select: { id: true, name: true } },
-                        attendances: {
-                            where: { status: { in: ["PRESENT", "EXCUSED"] } },
-                            orderBy: { date: "asc" }
-                        }
-                    }
+                student: true,
+                instructor: { select: { id: true, name: true } },
+                attendances: {
+                    where: { status: { in: ["PRESENT", "EXCUSED"] } },
+                    orderBy: { date: "asc" }
+                },
+                monthlyBillings: {
+                    orderBy: [{ year: "desc" }, { month: "desc" }]
                 }
             },
-            orderBy: [
-                { year: "desc" },
-                { month: "desc" },
-                { isPaid: "asc" }
-            ]
+            orderBy: {
+                student: { name: "asc" }
+            }
         }),
         prisma.depositRecord.findMany({
             where: isInstructorOnly ? { instructorId: currentUserId } : undefined,
@@ -41,10 +40,7 @@ export default async function BillingPage() {
                 instructor: { select: { id: true, name: true } },
                 student: { select: { id: true, name: true } }
             },
-            orderBy: [
-                { depositDate: "desc" },
-                { createdAt: "desc" }
-            ]
+            orderBy: [{ depositDate: "desc" }, { createdAt: "desc" }]
         }),
         prisma.user.findMany({
             where: { role: "INSTRUCTOR" },
@@ -57,67 +53,90 @@ export default async function BillingPage() {
         })
     ]);
 
-    // Enrollment별로 시간순 정렬하여 전월 이월(prevCarryOver) 계산
-    const byEnrollment = new Map<string, typeof rawBillings>();
-    for (const b of rawBillings) {
-        const arr = byEnrollment.get(b.enrollmentId) || [];
-        arr.push(b);
-        byEnrollment.set(b.enrollmentId, arr);
-    }
+    const billings: BillingSessionItem[] = [];
+    const enrollmentBaselines: EnrollmentBaselineItem[] = [];
 
-    const prevCarryMap = new Map<string, number>();
-    for (const [, list] of byEnrollment) {
-        const asc = [...list].sort((a, b) =>
-            a.year !== b.year ? a.year - b.year : a.month - b.month
-        );
-        for (let i = 0; i < asc.length; i++) {
-            const cur = asc[i];
-            const prevCarry =
-                i === 0
-                    ? cur.enrollment.carryOverSessions || 0
-                    : asc[i - 1].carryOverSessions;
-            prevCarryMap.set(cur.id, prevCarry);
+    for (const enr of rawEnrollments) {
+        const chainInfo = computeEnrollmentBillingChain(enr, enr.monthlyBillings);
+        const startDateStr = enr.startDate ? extractDateYmd(enr.startDate) : "";
+
+        // 월별 출석일자 그룹화 (하루 단위 중복 제거)
+        const attDatesByYm = new Map<string, string[]>();
+        const seenDaySet = new Set<string>();
+        for (const att of enr.attendances) {
+            const ymd = extractDateYmd(att.date);
+            if (seenDaySet.has(ymd)) continue;
+            seenDaySet.add(ymd);
+            const ym = ymd.slice(0, 7);
+            const mmdd = `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}`;
+            const arr = attDatesByYm.get(ym) || [];
+            arr.push(mmdd);
+            attDatesByYm.set(ym, arr);
+        }
+
+        if (enr.status === "ACTIVE") {
+            enrollmentBaselines.push({
+                enrollmentId: enr.id,
+                studentId: enr.student.id,
+                studentName: enr.student.name,
+                school: enr.student.school,
+                grade: enr.student.grade,
+                instructorId: enr.instructor.id,
+                instructorName: enr.instructor.name,
+                subjectName: enr.subjectName,
+                feePerSession: enr.feePerSession,
+                targetSessionsMonth: enr.targetSessionsMonth,
+                startDate: startDateStr,
+                currentRemainingSessions: chainInfo.currentRemainingSessions,
+                currentMonthAttended: (attDatesByYm.get(curYm) || []).length,
+                hasManualBaseline: chainInfo.hasManualBaseline,
+                settlementBaseYear: enr.settlementBaseYear ?? null,
+                settlementBaseMonth: enr.settlementBaseMonth ?? null
+            });
+        }
+
+        for (const b of enr.monthlyBillings) {
+            const chainItem = chainInfo.byBillingId.get(b.id);
+            const ym = `${b.year}-${String(b.month).padStart(2, "0")}`;
+
+            billings.push({
+                id: b.id,
+                enrollmentId: enr.id,
+                year: b.year,
+                month: b.month,
+                prevCarryOver: chainItem ? chainItem.prevCarryOver : 0,
+                targetSessions: b.targetSessions,
+                attendedSessions: b.attendedSessions,
+                carryOverSessions: b.carryOverSessions,
+                effectiveRemaining: chainItem
+                    ? chainItem.effectiveRemaining
+                    : b.carryOverSessions,
+                paidAmount: b.paidAmount || 0,
+                isPaid: b.isPaid,
+                paidAt: b.paidAt ? b.paidAt.toISOString() : null,
+                startDate: startDateStr,
+                hasManualBaseline: chainInfo.hasManualBaseline,
+                attendanceDates: attDatesByYm.get(ym) || [],
+                student: {
+                    id: enr.student.id,
+                    name: enr.student.name,
+                    school: enr.student.school,
+                    grade: enr.student.grade
+                },
+                instructor: enr.instructor,
+                subjectName: enr.subjectName,
+                feePerSession: enr.feePerSession,
+                targetSessionsMonth: enr.targetSessionsMonth,
+                enrollmentStatus: enr.status
+            });
         }
     }
 
-    const billings: BillingSessionItem[] = rawBillings.map((b) => {
-        const monthAttDates = b.enrollment.attendances
-            .filter((att) => {
-                const d = new Date(att.date);
-                return d.getFullYear() === b.year && d.getMonth() + 1 === b.month;
-            })
-            .map((att) => {
-                const d = new Date(att.date);
-                return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(
-                    d.getDate()
-                ).padStart(2, "0")}`;
-            });
-
-        return {
-            id: b.id,
-            enrollmentId: b.enrollmentId,
-            year: b.year,
-            month: b.month,
-            prevCarryOver: prevCarryMap.get(b.id) || 0,
-            targetSessions: b.targetSessions,
-            attendedSessions: b.attendedSessions,
-            carryOverSessions: b.carryOverSessions,
-            paidAmount: b.paidAmount || 0,
-            isPaid: b.isPaid,
-            paidAt: b.paidAt ? b.paidAt.toISOString() : null,
-            attendanceDates: monthAttDates,
-            student: {
-                id: b.enrollment.student.id,
-                name: b.enrollment.student.name,
-                school: b.enrollment.student.school,
-                grade: b.enrollment.student.grade
-            },
-            instructor: b.enrollment.instructor,
-            subjectName: b.enrollment.subjectName,
-            feePerSession: b.enrollment.feePerSession,
-            targetSessionsMonth: b.enrollment.targetSessionsMonth,
-            enrollmentStatus: b.enrollment.status
-        };
+    billings.sort((a, b) => {
+        if (a.year !== b.year) return b.year - a.year;
+        if (a.month !== b.month) return b.month - a.month;
+        if (a.isPaid !== b.isPaid) return a.isPaid ? 1 : -1;
+        return a.student.name.localeCompare(b.student.name, "ko");
     });
 
     const deposits = rawDeposits.map((d) => ({
@@ -142,10 +161,10 @@ export default async function BillingPage() {
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                        수강료 · 입금대사 및 출결 회차 관리
+                        수강료 · 입금대사 및 월별 잔여 회차 정산
                     </h1>
                     <p className="text-sm text-slate-500 mt-1">
-                        신한은행 입금 내역 업로드·매칭부터 청구·납부·미납 및 출결 연동 회차 확인까지 통합 관리합니다.
+                        월별 정산을 위한 시작일·잔여 회차 기준 설정(대표 원장) 및 신한은행 입금 대사·출결 회차 확인을 통합 관리합니다.
                     </p>
                 </div>
             </div>
@@ -153,6 +172,7 @@ export default async function BillingPage() {
             <BillingClientTabs
                 deposits={deposits}
                 billings={billings}
+                enrollmentBaselines={enrollmentBaselines}
                 instructors={instructors}
                 students={students}
                 role={role}

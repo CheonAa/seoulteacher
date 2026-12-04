@@ -1,6 +1,8 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
+import { extractDateYmd } from "@/lib/attendanceDate";
+import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
 import AttendanceRoster from "@/components/AttendanceRoster";
 import AttendanceHeadcount from "@/components/AttendanceHeadcount";
 import { redirect } from "next/navigation";
@@ -62,23 +64,27 @@ export default async function InstructorAttendancePage() {
         where: {
             enrollmentId: { in: enrollmentIds }
         },
-        orderBy: [{ year: "desc" }, { month: "desc" }]
+        orderBy: [{ year: "asc" }, { month: "asc" }]
     });
 
-    const latestBillingsMap = new Map();
+    const billingsByEnr = new Map<string, typeof allBillings>();
     for (const b of allBillings) {
-        if (!latestBillingsMap.has(b.enrollmentId)) {
-            latestBillingsMap.set(b.enrollmentId, b);
-        }
+        const arr = billingsByEnr.get(b.enrollmentId) || [];
+        arr.push(b);
+        billingsByEnr.set(b.enrollmentId, arr);
     }
 
     const enrichEnrollment = (enr: any) => {
-        const billing = latestBillingsMap.get(enr.id);
+        const chainInfo = computeEnrollmentBillingChain(
+            enr,
+            billingsByEnr.get(enr.id) || []
+        );
         return {
             ...enr,
-            remainingSessions: billing ? billing.carryOverSessions : 999,
-            attendedSessions: billing ? billing.attendedSessions : 0,
-            targetSessions: billing ? billing.carryOverSessions + billing.attendedSessions : 0
+            startDateStr: enr.startDate ? extractDateYmd(enr.startDate) : "",
+            remainingSessions: chainInfo.currentRemainingSessions,
+            attendedSessions: chainInfo.latestAttendedSessions,
+            targetSessions: chainInfo.latestTargetSessions
         };
     };
 
@@ -93,10 +99,10 @@ export default async function InstructorAttendancePage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                        내 수업/출결 내역 (일별 체크)
+                        내 수업/출결 내역 · 잔여 회차 확인
                     </h1>
                     <p className="text-sm text-slate-500 mt-0.5">
-                        날짜 칸을 클릭하여 담당 수강생의 하루 단위 출결을 바로 체크할 수 있습니다.
+                        수강생별 잔여 회차를 확인하고 날짜 칸을 클릭해 하루 단위 출결을 바로 체크할 수 있습니다.
                     </p>
                 </div>
                 <Link

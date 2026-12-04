@@ -46,7 +46,7 @@ export default async function NewStudentPage() {
             </div>
 
             <div className="bg-white shadow rounded-lg border border-slate-200 overflow-hidden">
-                <StudentForm instructors={instructors} />
+                <StudentForm instructors={instructors} userRole={role} />
             </div>
         </div>
     );

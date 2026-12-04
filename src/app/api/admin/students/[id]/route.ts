@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
+import { toUtcNoonFromYmd } from '@/lib/attendanceDate';
+import {
+    calculateManualBaseCarryOver,
+    syncStudentDepositsAndBillings
+} from '@/lib/depositBillingSync';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -143,8 +148,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             });
 
             if (enrollments && Array.isArray(enrollments) && enrollments.length > 0) {
+                const existingEnrMap = new Map(student.enrollments.map((e) => [e.id, e]));
+                const now = new Date();
+                const curYear = now.getFullYear();
+                const curMonth = now.getMonth() + 1;
+
                 for (const enr of enrollments) {
-                    const enrData = {
+                    const prevEnr = enr.id ? existingEnrMap.get(enr.id) : undefined;
+
+                    const enrData: any = {
                         instructorId: enr.instructorId,
                         subjectName: enr.subjectName,
                         curriculum: enr.curriculum || "KOREAN",
@@ -154,27 +166,69 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                         targetSessionsMonth: Number(enr.targetSessionsMonth),
                         depositorName: enr.depositorName || null,
                         accountNumber: enr.accountNumber || null,
-                        startDate: enr.startDate ? new Date(enr.startDate) : new Date(),
                         status: enr.status || "ACTIVE",
                         pausedReason: enr.pausedReason || null,
                     };
 
+                    // 시작일과 잔여(이월) 회차 직접 입력은 대표 원장(OWNER)만 반영
+                    if (role === 'OWNER') {
+                        if (enr.startDate && /^\d{4}-\d{2}-\d{2}/.test(String(enr.startDate).trim())) {
+                            enrData.startDate = toUtcNoonFromYmd(String(enr.startDate).trim().slice(0, 10));
+                        } else if (!prevEnr) {
+                            enrData.startDate = new Date();
+                        }
+
+                        if (enr.carryOverAmount !== undefined) {
+                            enrData.carryOverAmount = Number(enr.carryOverAmount) || 0;
+                        }
+
+                        if (
+                            enr.remainingSessions !== undefined &&
+                            enr.remainingSessions !== null &&
+                            enr.remainingSessions !== "" &&
+                            !Number.isNaN(Number(enr.remainingSessions))
+                        ) {
+                            const desiredRem = Math.round(Number(enr.remainingSessions));
+                            enrData.carryOverSessions = Math.max(0, desiredRem);
+                            if (enr.id && enr.id.trim() !== "") {
+                                const manualBase = await calculateManualBaseCarryOver(
+                                    enr.id,
+                                    curYear,
+                                    curMonth,
+                                    desiredRem
+                                );
+                                enrData.settlementBaseYear = curYear;
+                                enrData.settlementBaseMonth = curMonth;
+                                enrData.manualBaseCarryOver = manualBase;
+                            } else {
+                                enrData.settlementBaseYear = curYear;
+                                enrData.settlementBaseMonth = curMonth;
+                                enrData.manualBaseCarryOver = desiredRem;
+                            }
+                        } else if (enr.carryOverSessions !== undefined && !prevEnr) {
+                            const initCarry = Math.round(Number(enr.carryOverSessions) || 0);
+                            enrData.carryOverSessions = Math.max(0, initCarry);
+                        }
+                    } else if (!prevEnr) {
+                        enrData.startDate = new Date();
+                    }
+
                     if (enr.id && enr.id.trim() !== "") {
-                        // 기존 수강 정보 업데이트
                         await prisma.enrollment.update({
                             where: { id: enr.id },
-                            data: enrData as any
+                            data: enrData
                         });
                     } else {
-                        // 새로운 수강 정보 추가
                         await prisma.enrollment.create({
                             data: {
                                 ...enrData,
                                 studentId: id
-                            } as any
+                            }
                         });
                     }
                 }
+
+                await syncStudentDepositsAndBillings(id, curYear, curMonth);
             }
 
             // 4. 차량 시간표 이름 텍스트 교체 (이름이 변경되었을 경우만)

@@ -23,10 +23,13 @@ export interface BillingSessionItem {
     targetSessions: number;
     attendedSessions: number;
     carryOverSessions: number;
+    effectiveRemaining: number;
     paidAmount: number;
     isPaid: boolean;
     paidAt: string | null;
-    attendanceDates: string[]; // ['11/03', '11/07', ...]
+    startDate: string; // YYYY-MM-DD
+    hasManualBaseline: boolean;
+    attendanceDates: string[];
     student: {
         id: string;
         name: string;
@@ -57,6 +60,7 @@ export default function BillingSessionStatusTable({
     unpaidOnlyMode = false
 }: Props) {
     const router = useRouter();
+    const isOwner = role === 'OWNER';
     const canManage = role === 'OWNER' || role === 'ADMIN';
 
     const availableMonths = useMemo(() => {
@@ -64,8 +68,7 @@ export default function BillingSessionStatusTable({
         initialBillings.forEach((b) => {
             set.add(`${b.year}-${String(b.month).padStart(2, '0')}`);
         });
-        const sorted = Array.from(set).sort((a, b) => b.localeCompare(a));
-        return sorted;
+        return Array.from(set).sort((a, b) => b.localeCompare(a));
     }, [initialBillings]);
 
     const [selectedYm, setSelectedYm] = useState<string>(() => {
@@ -78,9 +81,18 @@ export default function BillingSessionStatusTable({
     );
     const [searchTerm, setSearchTerm] = useState('');
 
-    // Inline row edit state map: billingId -> { feePerSession, targetSessions, attendedSessions }
+    // Inline row edit state map
     const [edits, setEdits] = useState<
-        Record<string, { feePerSession: string; targetSessions: string; attendedSessions: string }>
+        Record<
+            string,
+            {
+                feePerSession: string;
+                targetSessions: string;
+                attendedSessions: string;
+                startDate: string;
+                remainingSessions: string;
+            }
+        >
     >({});
     const [savingId, setSavingId] = useState<string | null>(null);
 
@@ -90,10 +102,8 @@ export default function BillingSessionStatusTable({
         return 'UNPAID';
     };
 
-    // 납부 기준 실질 잔여 회차 계산 (미납일 때는 아직 충전되지 않은 목표회차를 제외하여 허위 잔여회차 표시 방지)
     const getEffectiveRemainingPaidSessions = (b: BillingSessionItem): number => {
-        const credited = b.isPaid ? b.targetSessions : 0;
-        return b.prevCarryOver + credited - b.attendedSessions;
+        return b.effectiveRemaining;
     };
 
     const filtered = useMemo(() => {
@@ -164,14 +174,21 @@ export default function BillingSessionStatusTable({
             edits[b.id] || {
                 feePerSession: String(b.feePerSession),
                 targetSessions: String(b.targetSessions),
-                attendedSessions: String(b.attendedSessions)
+                attendedSessions: String(b.attendedSessions),
+                startDate: b.startDate || '',
+                remainingSessions: String(b.effectiveRemaining)
             }
         );
     };
 
     const handleFieldChange = (
         b: BillingSessionItem,
-        field: 'feePerSession' | 'targetSessions' | 'attendedSessions',
+        field:
+            | 'feePerSession'
+            | 'targetSessions'
+            | 'attendedSessions'
+            | 'startDate'
+            | 'remainingSessions',
         val: string
     ) => {
         const current = getEditValues(b);
@@ -190,22 +207,39 @@ export default function BillingSessionStatusTable({
         const targetNum = Number(String(vals.targetSessions).replace(/[^0-9]/g, ''));
         const attendedNum = Number(String(vals.attendedSessions).replace(/[^0-9]/g, ''));
 
+        const payload: any = {
+            billingId: b.id,
+            feePerSession: feeNum,
+            targetSessions: targetNum,
+            attendedSessions: attendedNum,
+            ...(overrideIsPaid !== undefined ? { isPaid: overrideIsPaid } : {})
+        };
+
+        // 대표 원장이 시작일 또는 잔여 회차를 변경한 경우 함께 전송
+        if (isOwner) {
+            if (vals.startDate !== (b.startDate || '')) {
+                payload.startDate = vals.startDate;
+            }
+            if (vals.remainingSessions !== String(b.effectiveRemaining)) {
+                payload.remainingSessions = Number(vals.remainingSessions);
+            }
+        }
+
         setSavingId(b.id);
         try {
             const res = await fetch('/api/admin/billing/manage', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    billingId: b.id,
-                    feePerSession: feeNum,
-                    targetSessions: targetNum,
-                    attendedSessions: attendedNum,
-                    ...(overrideIsPaid !== undefined ? { isPaid: overrideIsPaid } : {})
-                })
+                body: JSON.stringify(payload)
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || '저장에 실패했습니다.');
 
+            setEdits((prev) => {
+                const next = { ...prev };
+                delete next[b.id];
+                return next;
+            });
             router.refresh();
         } catch (err: any) {
             alert(err.message || '저장 중 오류가 발생했습니다.');
@@ -229,6 +263,7 @@ export default function BillingSessionStatusTable({
                 '수강생': b.student.name,
                 '담당강사': b.instructor.name,
                 '수강과목': b.subjectName,
+                '시작일': b.startDate || '-',
                 '1회단가(VND)': b.feePerSession,
                 '전월이월(회)': b.prevCarryOver,
                 '당월목표(회)': b.targetSessions,
@@ -395,7 +430,7 @@ export default function BillingSessionStatusTable({
                                 수강생
                             </th>
                             <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 whitespace-nowrap">
-                                과목 / 담당강사
+                                과목 / 강사 / 시작일
                             </th>
                             <th className="px-3 py-3 text-right text-xs font-semibold text-slate-600 whitespace-nowrap">
                                 1회 단가(VND)
@@ -434,8 +469,11 @@ export default function BillingSessionStatusTable({
                                 const targetVal = Number(vals.targetSessions) || 0;
                                 const attendedVal = Number(vals.attendedSessions) || 0;
                                 const billedAmt = feeVal * targetVal;
-                                const effectiveRem =
-                                    b.prevCarryOver + (b.isPaid ? targetVal : 0) - attendedVal;
+                                const remChangedByOwner =
+                                    isOwner && vals.remainingSessions !== String(b.effectiveRemaining);
+                                const displayRem = remChangedByOwner
+                                    ? Number(vals.remainingSessions) || 0
+                                    : b.prevCarryOver + (b.isPaid ? targetVal : 0) - attendedVal;
 
                                 return (
                                     <tr
@@ -445,7 +483,14 @@ export default function BillingSessionStatusTable({
                                         }`}
                                     >
                                         <td className="px-3 py-3 whitespace-nowrap text-xs sm:text-sm font-medium text-slate-700">
-                                            {b.year}년 {b.month}월
+                                            <div>
+                                                {b.year}년 {b.month}월
+                                            </div>
+                                            {b.hasManualBaseline && (
+                                                <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                                                    원장 기준설정
+                                                </span>
+                                            )}
                                         </td>
 
                                         <td className="px-3 py-3 whitespace-nowrap">
@@ -465,10 +510,31 @@ export default function BillingSessionStatusTable({
 
                                         <td className="px-3 py-3 whitespace-nowrap">
                                             <div className="text-xs sm:text-sm font-semibold text-slate-800">
-                                                {b.subjectName}
+                                                {b.subjectName}{' '}
+                                                <span className="text-xs font-normal text-slate-500">
+                                                    ({b.instructor.name})
+                                                </span>
                                             </div>
-                                            <div className="text-xs text-slate-500">
-                                                {b.instructor.name} 강사
+                                            <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-600">
+                                                <span className="text-slate-400">시작일:</span>
+                                                {isOwner ? (
+                                                    <input
+                                                        type="date"
+                                                        value={vals.startDate}
+                                                        onChange={(e) =>
+                                                            handleFieldChange(
+                                                                b,
+                                                                'startDate',
+                                                                e.target.value
+                                                            )
+                                                        }
+                                                        className="text-[11px] px-1.5 py-0.5 border border-slate-300 rounded bg-white text-black"
+                                                    />
+                                                ) : (
+                                                    <span className="font-mono text-slate-700">
+                                                        {b.startDate || '-'}
+                                                    </span>
+                                                )}
                                             </div>
                                         </td>
 
@@ -552,18 +618,46 @@ export default function BillingSessionStatusTable({
 
                                                 <span className="text-slate-400">=</span>
 
-                                                <span
-                                                    className={`px-2 py-0.5 rounded-full font-bold border ${
-                                                        effectiveRem >= 2
-                                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                                            : effectiveRem === 1
-                                                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                                              : 'bg-red-50 text-red-700 border-red-200'
-                                                    }`}
-                                                    title="납부 확인된 회차 기준 실제 남은 수업 가능 회차"
-                                                >
-                                                    잔여 {effectiveRem}회
-                                                </span>
+                                                {isOwner ? (
+                                                    <label
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-bold ${
+                                                            displayRem >= 2
+                                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                                                : displayRem === 1
+                                                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                                                : 'bg-red-50 text-red-800 border-red-300'
+                                                        }`}
+                                                        title="대표 원장 전용: 이 달의 잔여 회차를 직접 입력 후 [저장]하면 정산 기준이 즉시 반영됩니다"
+                                                    >
+                                                        잔여
+                                                        <input
+                                                            type="number"
+                                                            value={vals.remainingSessions}
+                                                            onChange={(e) =>
+                                                                handleFieldChange(
+                                                                    b,
+                                                                    'remainingSessions',
+                                                                    e.target.value
+                                                                )
+                                                            }
+                                                            className="w-12 text-center text-xs font-bold px-1 py-0.5 border border-slate-300 rounded bg-white text-black"
+                                                        />
+                                                        회
+                                                    </label>
+                                                ) : (
+                                                    <span
+                                                        className={`px-2.5 py-0.5 rounded-full font-bold border ${
+                                                            displayRem >= 2
+                                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                : displayRem === 1
+                                                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                : 'bg-red-50 text-red-700 border-red-200'
+                                                        }`}
+                                                        title="납부 확인된 회차 기준 실제 남은 수업 가능 회차"
+                                                    >
+                                                        잔여 {displayRem}회
+                                                    </span>
+                                                )}
                                             </div>
 
                                             {b.attendanceDates.length > 0 && (
@@ -576,7 +670,10 @@ export default function BillingSessionStatusTable({
 
                                         <td className="px-3 py-3 whitespace-nowrap text-right">
                                             <div className="text-xs text-slate-500">
-                                                청구: <span className="font-semibold text-slate-800">{billedAmt.toLocaleString()}₫</span>
+                                                청구:{' '}
+                                                <span className="font-semibold text-slate-800">
+                                                    {billedAmt.toLocaleString()}₫
+                                                </span>
                                             </div>
                                             <div className="text-xs mt-0.5">
                                                 수납:{' '}
@@ -625,7 +722,7 @@ export default function BillingSessionStatusTable({
                                                         disabled={savingId === b.id}
                                                         onClick={() => handleSaveRow(b)}
                                                         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-                                                        title="단가·목표·출석 회차 저장 및 재계산"
+                                                        title="변경사항 저장 및 월별 회차 재계산"
                                                     >
                                                         <Save className="w-3 h-3" />
                                                         저장
