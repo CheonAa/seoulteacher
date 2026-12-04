@@ -1,10 +1,20 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { SlidersHorizontal, Save, RotateCcw, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import {
+    SlidersHorizontal,
+    Save,
+    RotateCcw,
+    Eye,
+    EyeOff,
+    ShieldCheck,
+    LayoutDashboard
+} from 'lucide-react';
 import {
     DEFAULT_MENU_ITEMS,
     MenuConfigItem,
+    MenuKey,
     SIDEBAR_CONFIG_SETTING_KEY,
     StaffRole,
     parseSidebarMenuConfig,
@@ -17,7 +27,23 @@ const ROLE_LABELS: { role: StaffRole; label: string; badgeClass: string }[] = [
     { role: 'INSTRUCTOR', label: '강사', badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
 ];
 
+const DASHBOARD_WIDGET_LABELS: Partial<Record<MenuKey, string>> = {
+    students: '학생 수 요약 카드 · 수강생 잔여회차 보드',
+    attendance: '출결 요약 카드 · 오늘/최근 출결 현황',
+    billing: '미납 청구·회차 초과 요약 카드',
+    instructors: '활동 강사 현황 카드',
+    owner_payroll: '당월 전체 발생 수업료 · 급여정산 카드',
+    instructor_payroll: '예상 실수령액 카드 · 급여 차트/명세서',
+    users: '시스템 등록 계정 요약 카드',
+    courses: '온라인 개설 강좌 요약 카드',
+    notices: '최근 공지사항 보드',
+    scanner: 'QR 출석 스캐너 바로가기 카드',
+    shuttles: '차량 운행 시간표 보드',
+    settings: '메뉴·시스템 설정 바로가기 버튼'
+};
+
 export default function SidebarMenuSettingsSection() {
+    const router = useRouter();
     const [menuItems, setMenuItems] = useState<MenuConfigItem[]>(
         DEFAULT_MENU_ITEMS.map((i) => ({ ...i, roles: [...i.roles] }))
     );
@@ -29,7 +55,7 @@ export default function SidebarMenuSettingsSection() {
     useEffect(() => {
         const load = async () => {
             try {
-                const res = await fetch('/api/settings');
+                const res = await fetch('/api/settings', { cache: 'no-store' });
                 if (res.ok) {
                     const data = await res.json();
                     setMenuItems(parseSidebarMenuConfig(data[SIDEBAR_CONFIG_SETTING_KEY]));
@@ -71,7 +97,7 @@ export default function SidebarMenuSettingsSection() {
     };
 
     const handleResetDefaults = () => {
-        if (!confirm('왼쪽 메뉴 노출 및 권한 설정을 초기 기본값으로 되돌리시겠습니까?')) return;
+        if (!confirm('왼쪽 메뉴 및 대시보드 노출 권한 설정을 초기 기본값으로 되돌리시겠습니까?')) return;
         setMenuItems(DEFAULT_MENU_ITEMS.map((i) => ({ ...i, roles: [...i.roles] })));
         setNotice(null);
     };
@@ -92,9 +118,10 @@ export default function SidebarMenuSettingsSection() {
             if (!res.ok) throw new Error('저장에 실패했습니다.');
 
             window.dispatchEvent(new Event('sidebar-config-updated'));
+            router.refresh();
             setNotice({
                 type: 'success',
-                text: '왼쪽 메뉴 노출 여부 및 역할별(강사·관리자·대표원장) 권한 설정이 즉시 반영되었습니다.'
+                text: '역할별(강사·관리자·대표원장) 왼쪽 메뉴 및 메인 대시보드 표시 설정이 즉시 반영되었습니다.'
             });
         } catch (err: any) {
             setNotice({
@@ -109,6 +136,10 @@ export default function SidebarMenuSettingsSection() {
     const previewMenus = menuItems.filter(
         (m) => m.visible && m.roles.includes(previewRole)
     );
+    const isDashboardEnabledForPreview = previewMenus.some((m) => m.key === 'dashboard');
+    const previewDashboardWidgets = previewMenus.filter(
+        (m) => m.key !== 'dashboard' && DASHBOARD_WIDGET_LABELS[m.key]
+    );
 
     return (
         <div
@@ -119,10 +150,10 @@ export default function SidebarMenuSettingsSection() {
                 <div>
                     <h3 className="text-lg leading-6 font-bold text-slate-900 flex items-center gap-2">
                         <SlidersHorizontal className="w-5 h-5 text-blue-600" />
-                        좌측 메뉴 노출 및 역할별 권한 설정 (대표원장 전용)
+                        좌측 메뉴 및 대시보드 기능별 노출 · 권한 설정 (대표원장 전용)
                     </h3>
                     <p className="mt-1 text-xs sm:text-sm text-slate-600">
-                        왼쪽 사이드바의 각 메뉴 항목을 체크해 보이기/숨기기를 전환하고, <strong>강사 · 관리자 · 대표원장</strong> 중 누구에게 보여질지 설정합니다.
+                        각 기능 항목을 체크하거나 해제하면 <strong>강사 · 관리자 · 대표원장</strong>의 왼쪽 사이드바 메뉴와 <strong>메인 대시보드 화면 위젯</strong>에 동시에 반영됩니다.
                     </p>
                 </div>
 
@@ -142,7 +173,7 @@ export default function SidebarMenuSettingsSection() {
                         className="inline-flex items-center px-4 py-2 border border-transparent text-xs sm:text-sm font-semibold rounded-md text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 shadow-sm gap-1.5"
                     >
                         <Save className="w-4 h-4" />
-                        {saving ? '저장 중...' : '메뉴 설정 저장'}
+                        {saving ? '저장 중...' : '메뉴 · 대시보드 설정 저장'}
                     </button>
                 </div>
             </div>
@@ -161,15 +192,15 @@ export default function SidebarMenuSettingsSection() {
 
             <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left Table: Checkboxes */}
-                <div className="lg:col-span-9 overflow-x-auto border border-slate-200 rounded-lg">
+                <div className="lg:col-span-8 overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="min-w-full divide-y divide-slate-200">
                         <thead className="bg-slate-50">
                             <tr>
                                 <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 whitespace-nowrap w-24">
-                                    메뉴 표시
+                                    전체 표시
                                 </th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600">
-                                    왼쪽 메뉴 항목
+                                    메뉴 · 대시보드 기능 항목
                                 </th>
                                 <th className="px-4 py-3 text-center text-xs font-semibold text-purple-700 whitespace-nowrap">
                                     대표원장 (OWNER)
@@ -220,7 +251,11 @@ export default function SidebarMenuSettingsSection() {
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="text-xs text-slate-500 mt-0.5">{item.description}</div>
+                                        <div className="text-xs text-slate-500 mt-0.5">
+                                            {DASHBOARD_WIDGET_LABELS[item.key]
+                                                ? `대시보드 연동: ${DASHBOARD_WIDGET_LABELS[item.key]}`
+                                                : item.description}
+                                        </div>
                                     </td>
 
                                     {ROLE_LABELS.map(({ role, label }) => {
@@ -247,47 +282,81 @@ export default function SidebarMenuSettingsSection() {
                     </table>
                 </div>
 
-                {/* Right Column: Live Role Sidebar Preview */}
-                <div className="lg:col-span-3 flex flex-col">
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 flex-1">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-3">
-                            <ShieldCheck className="w-4 h-4 text-blue-600" />
-                            역할별 노출 메뉴 미리보기
+                {/* Right Column: Live Role Sidebar & Dashboard Preview */}
+                <div className="lg:col-span-4 flex flex-col">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 flex-1 space-y-4">
+                        <div>
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2.5">
+                                <ShieldCheck className="w-4 h-4 text-blue-600" />
+                                역할별 좌측 메뉴 · 대시보드 미리보기
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1 bg-slate-200/70 p-1 rounded-md">
+                                {ROLE_LABELS.map(({ role, label }) => (
+                                    <button
+                                        key={role}
+                                        type="button"
+                                        onClick={() => setPreviewRole(role)}
+                                        className={`py-1.5 text-xs font-semibold rounded transition-colors ${
+                                            previewRole === role
+                                                ? 'bg-white text-blue-700 shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1 mb-4 bg-slate-200/70 p-1 rounded-md">
-                            {ROLE_LABELS.map(({ role, label }) => (
-                                <button
-                                    key={role}
-                                    type="button"
-                                    onClick={() => setPreviewRole(role)}
-                                    className={`py-1.5 text-xs font-semibold rounded transition-colors ${
-                                        previewRole === role
-                                            ? 'bg-white text-blue-700 shadow-sm'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
-
-                        <div className="bg-blue-900 text-white rounded-lg p-3 space-y-1 shadow-inner min-h-[260px]">
-                            <div className="text-[11px] font-semibold text-blue-300 px-2 pb-2 border-b border-blue-800 mb-2">
-                                {ROLE_LABELS.find((r) => r.role === previewRole)?.label} 로그인 시 좌측 메뉴 ({previewMenus.length}개)
+                        {/* 좌측 메뉴 미리보기 */}
+                        <div className="bg-blue-900 text-white rounded-lg p-3 space-y-1 shadow-inner">
+                            <div className="text-[11px] font-semibold text-blue-300 px-2 pb-1.5 border-b border-blue-800 mb-1.5">
+                                {ROLE_LABELS.find((r) => r.role === previewRole)?.label} 좌측 메뉴 ({previewMenus.length}개)
                             </div>
                             {previewMenus.length === 0 ? (
-                                <div className="text-xs text-blue-200/70 py-8 text-center">
-                                    표시될 메뉴가 없습니다.
+                                <div className="text-xs text-blue-200/70 py-4 text-center">
+                                    표시될 좌측 메뉴가 없습니다.
                                 </div>
                             ) : (
                                 previewMenus.map((m) => (
                                     <div
                                         key={m.key}
-                                        className="px-2.5 py-1.5 rounded text-xs font-medium bg-blue-800/60 text-blue-50 flex items-center gap-2"
+                                        className="px-2.5 py-1 rounded text-xs font-medium bg-blue-800/60 text-blue-50 flex items-center gap-2"
                                     >
                                         <span className="w-1.5 h-1.5 rounded-full bg-blue-300" />
                                         {m.label}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        {/* 대시보드 노출 위젯 미리보기 */}
+                        <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-1.5">
+                            <div className="text-[11px] font-bold text-slate-700 pb-1.5 border-b border-slate-100 flex items-center gap-1.5">
+                                <LayoutDashboard className="w-3.5 h-3.5 text-indigo-600" />
+                                {ROLE_LABELS.find((r) => r.role === previewRole)?.label} 대시보드 노출 위젯
+                            </div>
+                            {!isDashboardEnabledForPreview ? (
+                                <div className="text-xs text-slate-400 py-4 text-center">
+                                    대시보드 항목이 해제되어 위젯 대신 바로가기 안내만 표시됩니다.
+                                </div>
+                            ) : previewDashboardWidgets.length === 0 ? (
+                                <div className="text-xs text-slate-400 py-4 text-center">
+                                    체크된 기능 위젯이 없습니다.
+                                </div>
+                            ) : (
+                                previewDashboardWidgets.map((m) => (
+                                    <div
+                                        key={`dash-${m.key}`}
+                                        className="px-2.5 py-1.5 rounded bg-indigo-50/50 border border-indigo-100 text-[11px] text-slate-700 flex items-start gap-1.5"
+                                    >
+                                        <span className="font-bold text-indigo-700 shrink-0">
+                                            [{m.label}]
+                                        </span>
+                                        <span className="text-slate-600">
+                                            {DASHBOARD_WIDGET_LABELS[m.key]}
+                                        </span>
                                     </div>
                                 ))
                             )}
