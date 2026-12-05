@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 import { getUtcMonthBounds } from '@/lib/attendanceDate';
 
@@ -12,7 +12,7 @@ export async function GET(
         const { id } = await params;
         const session = await getServerSession(authOptions);
 
-        if (!session?.user?.id) {
+        if (!session?.user?.email) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -20,33 +20,47 @@ export async function GET(
         const yearParam = searchParams.get('year');
         const monthParam = searchParams.get('month');
 
-        // Allow filtering by month if provided, otherwise fetch all (or a wide range)
         let dateFilter = {};
         if (yearParam && monthParam) {
-            const year = parseInt(yearParam);
-            const month = parseInt(monthParam);
+            const year = parseInt(yearParam, 10);
+            const month = parseInt(monthParam, 10);
             const { start: startDate, end: endDate } = getUtcMonthBounds(year, month);
 
             dateFilter = {
                 date: {
                     gte: startDate,
-                    lte: endDate,
+                    lte: endDate
                 }
             };
+        }
+
+        let instructorFilter: any = {};
+        if (session.user.role === 'INSTRUCTOR') {
+            const currentUser = await prisma.user.findUnique({
+                where: { email: session.user.email },
+                select: { id: true }
+            });
+            if (currentUser) {
+                instructorFilter = { instructorId: currentUser.id };
+            }
         }
 
         const attendances = await prisma.attendance.findMany({
             where: {
                 enrollment: {
-                    studentId: id
+                    studentId: id,
+                    ...instructorFilter
                 },
                 ...dateFilter
             },
             include: {
                 enrollment: {
                     select: {
+                        id: true,
                         subjectName: true,
-                        instructor: { select: { name: true } }
+                        instructorId: true,
+                        startDate: true,
+                        instructor: { select: { id: true, name: true } }
                     }
                 }
             },
@@ -55,24 +69,7 @@ export async function GET(
             }
         });
 
-        // For INSTRUCTOR role, ensure they only see attendances for their own subjects
-        // unless they are also the creator of the student, but typically instructors shouldn't see other classes.
-        // Wait, the admin dashboard shows all. Let's filter if the user is an instructor.
-        let filteredAttendances = attendances;
-        if (session.user.role === 'INSTRUCTOR') {
-            const currentUser = await prisma.user.findUnique({
-                where: { email: session.user.email as string },
-                select: { id: true, name: true }
-            });
-            const student = await prisma.student.findUnique({ where: { id } });
-
-            if (currentUser && student?.creatorId !== currentUser.id) {
-                // Not the creator, only show their own classes
-                filteredAttendances = attendances.filter(a => a.enrollment.instructor.name === currentUser.name);
-            }
-        }
-
-        return NextResponse.json(filteredAttendances);
+        return NextResponse.json(attendances);
     } catch (error) {
         console.error('Error fetching student attendances:', error);
         return NextResponse.json(

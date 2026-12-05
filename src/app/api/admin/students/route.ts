@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
 import { v4 as uuidv4 } from 'uuid';
-import { toUtcNoonFromYmd } from '@/lib/attendanceDate';
+import { extractDateYmd, toUtcNoonFromYmd } from '@/lib/attendanceDate';
 import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
 import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
@@ -44,20 +44,28 @@ export async function POST(req: Request) {
         }
 
         const isOwner = role === 'OWNER';
-        const now = new Date();
-        const curYear = now.getFullYear();
-        const curMonth = now.getMonth() + 1;
+        const canSetBase = role === 'OWNER' || role === 'INSTRUCTOR';
+        const todayYmd = extractDateYmd(new Date());
+        const [curYear, curMonth] = todayYmd.split('-').map(Number);
 
         const buildNewEnrollmentData = (enr: any) => {
             const rawRem =
                 enr.remainingSessions !== undefined && enr.remainingSessions !== ""
                     ? Number(enr.remainingSessions)
                     : Number(enr.carryOverSessions || 0);
-            const safeCarry = isOwner && !Number.isNaN(rawRem) ? Math.round(rawRem) : 0;
+            const safeCarry = canSetBase && !Number.isNaN(rawRem) ? Math.round(rawRem) : 0;
             const hasManualRem =
-                isOwner &&
+                canSetBase &&
                 ((enr.remainingSessions !== undefined && enr.remainingSessions !== "") ||
                     Number(enr.carryOverSessions || 0) !== 0);
+
+            const validStartYmd =
+                canSetBase && enr.startDate && /^\d{4}-\d{2}-\d{2}/.test(String(enr.startDate).trim())
+                    ? String(enr.startDate).trim().slice(0, 10)
+                    : null;
+            const [baseYear, baseMonth] = validStartYmd
+                ? validStartYmd.split('-').map(Number)
+                : [curYear, curMonth];
 
             return {
                 instructorId: enr.instructorId,
@@ -71,13 +79,10 @@ export async function POST(req: Request) {
                 accountNumber: enr.accountNumber || null,
                 carryOverSessions: Math.max(0, safeCarry),
                 carryOverAmount: isOwner ? Number(enr.carryOverAmount) || 0 : 0,
-                settlementBaseYear: hasManualRem ? curYear : null,
-                settlementBaseMonth: hasManualRem ? curMonth : null,
+                settlementBaseYear: hasManualRem ? baseYear : null,
+                settlementBaseMonth: hasManualRem ? baseMonth : null,
                 manualBaseCarryOver: hasManualRem ? safeCarry : null,
-                startDate:
-                    isOwner && enr.startDate && /^\d{4}-\d{2}-\d{2}/.test(String(enr.startDate).trim())
-                        ? toUtcNoonFromYmd(String(enr.startDate).trim().slice(0, 10))
-                        : new Date(),
+                startDate: validStartYmd ? toUtcNoonFromYmd(validStartYmd) : toUtcNoonFromYmd(todayYmd),
                 status: enr.status || "ACTIVE",
                 pausedReason: enr.pausedReason || null
             };

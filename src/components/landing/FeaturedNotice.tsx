@@ -22,9 +22,11 @@ export default async function FeaturedNotice() {
     for (const notice of recentNotices) {
         if (featuredNotices.length >= 2) break;
 
-        // 1. 첨부파일 중 이미지 매칭
+        // 1. 첨부파일 중 이미지 매칭 (파일 URL 확장자, 원본 파일명 확장자, 또는 data:image URL 지원)
         const imgAtt = notice.attachments.find(att => 
-            /\.(jpeg|jpg|gif|png|webp|svg)$/i.test(att.url)
+            /\.(jpeg|jpg|gif|png|webp|svg)$/i.test(att.url) ||
+            /\.(jpeg|jpg|gif|png|webp|svg)$/i.test(att.name) ||
+            att.url.startsWith('data:image/')
         );
         if (imgAtt) {
             featuredNotices.push({ notice, imageUrl: imgAtt.url });

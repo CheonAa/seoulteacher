@@ -134,7 +134,7 @@ export default function AttendanceRoster({
 
     const handleSaveOwnerBase = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!ownerEditTarget || role !== "OWNER") return;
+        if (!ownerEditTarget || !(role === "OWNER" || role === "INSTRUCTOR")) return;
         setSavingOwnerBase(true);
         try {
             const res = await fetch("/api/admin/enrollment/settlement-base", {
@@ -249,6 +249,13 @@ export default function AttendanceRoster({
     const canCheckEnrollment = (enr: RosterEnrollment) => {
         if (!canEdit) return false;
         if (role === "OWNER" || role === "ADMIN") return true;
+        if (role === "INSTRUCTOR" && enr.instructor?.id === currentUserId) return true;
+        return false;
+    };
+
+    const canSetBaseline = (enr: RosterEnrollment) => {
+        if (!canEdit) return false;
+        if (role === "OWNER") return true;
         if (role === "INSTRUCTOR" && enr.instructor?.id === currentUserId) return true;
         return false;
     };
@@ -546,11 +553,27 @@ export default function AttendanceRoster({
                                                 else if (st === "ABSENT") periodAbsent += 1;
                                             }
 
-                                            const remaining =
+                                            const baseRemaining =
                                                 enr.remainingSessions !== undefined && enr.remainingSessions !== 999
                                                     ? enr.remainingSessions
                                                     : null;
+
+                                            // 낙관적 잔여 회차 즉시 반영 (출석/공결 추가 시 -1, 해제 시 +1, 시작일 이전은 무시)
+                                            let optimisticDelta = 0;
+                                            if (baseRemaining !== null) {
+                                                for (const [overrideKey, newStatus] of Object.entries(optimisticOverrides)) {
+                                                    if (!overrideKey.startsWith(`${enr.id}|`)) continue;
+                                                    const ymdPart = overrideKey.slice(enr.id.length + 1);
+                                                    if (enr.startDateStr && ymdPart < enr.startDateStr) continue;
+                                                    const prevStatus = serverDayStatusMap.get(overrideKey) || "NONE";
+                                                    const prevCounted = prevStatus === "PRESENT" || prevStatus === "EXCUSED" ? 1 : 0;
+                                                    const nextCounted = newStatus === "PRESENT" || newStatus === "EXCUSED" ? 1 : 0;
+                                                    optimisticDelta += prevCounted - nextCounted;
+                                                }
+                                            }
+                                            const remaining = baseRemaining !== null ? baseRemaining + optimisticDelta : null;
                                             const editable = canCheckEnrollment(enr);
+                                            const baselineEditable = canSetBaseline(enr);
 
                                             return (
                                                 <tr
@@ -562,49 +585,83 @@ export default function AttendanceRoster({
                                                     </td>
                                                     <td className="px-2 py-1.5 text-center text-xs border-r border-slate-100 whitespace-nowrap">
                                                         {remaining === null ? (
-                                                            <span className="text-slate-400">-</span>
-                                                        ) : role === "OWNER" && canEdit ? (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    setOwnerEditTarget({
-                                                                        enrollmentId: enr.id,
-                                                                        studentName: enr.student.name,
-                                                                        subjectName: enr.subjectName,
-                                                                        startDate:
-                                                                            enr.startDateStr ||
-                                                                            new Date().toISOString().slice(0, 10),
-                                                                        remainingSessions: String(remaining)
-                                                                    })
-                                                                }
-                                                                title="대표 원장 전용: 클릭하여 시작일 및 잔여 회차 직접 설정"
-                                                                className={`px-2 py-0.5 rounded-full font-bold border hover:ring-2 hover:ring-indigo-300 transition-all ${
-                                                                    remaining >= 2
-                                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                                                        : remaining === 1
-                                                                        ? "bg-amber-50 text-amber-700 border-amber-200"
-                                                                        : "bg-red-50 text-red-700 border-red-200"
-                                                                }`}
-                                                            >
-                                                                잔여 {remaining}회
-                                                            </button>
+                                                            baselineEditable ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setOwnerEditTarget({
+                                                                            enrollmentId: enr.id,
+                                                                            studentName: enr.student.name,
+                                                                            subjectName: enr.subjectName,
+                                                                            startDate:
+                                                                                enr.startDateStr ||
+                                                                                toYmd(new Date()),
+                                                                            remainingSessions: "8"
+                                                                        })
+                                                                    }
+                                                                    className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors"
+                                                                >
+                                                                    + 기준입력
+                                                                </button>
+                                                            ) : (
+                                                                <span className="text-slate-400">-</span>
+                                                            )
+                                                        ) : baselineEditable ? (
+                                                            <div className="flex flex-col items-center gap-0.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setOwnerEditTarget({
+                                                                            enrollmentId: enr.id,
+                                                                            studentName: enr.student.name,
+                                                                            subjectName: enr.subjectName,
+                                                                            startDate:
+                                                                                enr.startDateStr ||
+                                                                                toYmd(new Date()),
+                                                                            remainingSessions: String(remaining)
+                                                                        })
+                                                                    }
+                                                                    title="클릭하여 강의 시작일 및 잔여 회차 수동 입력 (새로 시작)"
+                                                                    className={`px-2 py-0.5 rounded-full font-bold border hover:ring-2 hover:ring-indigo-300 transition-all ${
+                                                                        remaining >= 2
+                                                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                                            : remaining === 1
+                                                                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                                            : "bg-red-50 text-red-700 border-red-200"
+                                                                    }`}
+                                                                >
+                                                                    잔여 {remaining}회
+                                                                </button>
+                                                                {enr.startDateStr && (
+                                                                    <span className="text-[10px] text-slate-400 font-mono leading-none">
+                                                                        시작 {enr.startDateStr.slice(5)}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         ) : (
-                                                            <span
-                                                                title={
-                                                                    enr.startDateStr
-                                                                        ? `시작일: ${enr.startDateStr}`
-                                                                        : undefined
-                                                                }
-                                                                className={`inline-block px-2 py-0.5 rounded-full font-bold border ${
-                                                                    remaining >= 2
-                                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                                                        : remaining === 1
-                                                                        ? "bg-amber-50 text-amber-700 border-amber-200"
-                                                                        : "bg-red-50 text-red-700 border-red-200"
-                                                                }`}
-                                                            >
-                                                                잔여 {remaining}회
-                                                            </span>
+                                                            <div className="flex flex-col items-center gap-0.5">
+                                                                <span
+                                                                    title={
+                                                                        enr.startDateStr
+                                                                            ? `강의 시작일: ${enr.startDateStr}`
+                                                                            : undefined
+                                                                    }
+                                                                    className={`inline-block px-2 py-0.5 rounded-full font-bold border ${
+                                                                        remaining >= 2
+                                                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                                            : remaining === 1
+                                                                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                                            : "bg-red-50 text-red-700 border-red-200"
+                                                                    }`}
+                                                                >
+                                                                    잔여 {remaining}회
+                                                                </span>
+                                                                {enr.startDateStr && (
+                                                                    <span className="text-[10px] text-slate-400 font-mono leading-none">
+                                                                        시작 {enr.startDateStr.slice(5)}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </td>
 
@@ -614,12 +671,13 @@ export default function AttendanceRoster({
                                                         const isSaving = !!pendingKeys[`${enr.id}|${ymd}`];
                                                         const isWeekend =
                                                             getDay(day) === 0 || getDay(day) === 6;
+                                                        const isStartDate = enr.startDateStr === ymd;
 
                                                         return (
                                                             <td
                                                                 key={ymd}
                                                                 onClick={() => handleCellClick(enr, ymd)}
-                                                                title={`${enr.student.name} · ${ymd} (${
+                                                                title={`${enr.student.name} · ${ymd}${isStartDate ? " [강의 시작일]" : ""} (${
                                                                     status === "PRESENT"
                                                                         ? "출석"
                                                                         : status === "ABSENT"
@@ -628,14 +686,25 @@ export default function AttendanceRoster({
                                                                         ? "공결"
                                                                         : "미체크"
                                                                 })${editable ? " - 클릭하여 변경" : ""}`}
-                                                                className={`px-0.5 py-1.5 text-center border-r border-slate-100 select-none transition-colors ${
+                                                                className={`relative px-0.5 py-1.5 text-center border-r border-slate-100 select-none transition-colors ${
                                                                     editable
                                                                         ? "cursor-pointer hover:bg-blue-50/70"
                                                                         : ""
-                                                                } ${isWeekend ? "bg-slate-50/40" : ""} ${
+                                                                } ${
+                                                                    isStartDate
+                                                                        ? "bg-indigo-50/60 ring-1 ring-inset ring-indigo-300"
+                                                                        : isWeekend
+                                                                        ? "bg-slate-50/40"
+                                                                        : ""
+                                                                } ${
                                                                     isSaving ? "opacity-50" : ""
                                                                 }`}
                                                             >
+                                                                {isStartDate && (
+                                                                    <span className="block text-[9px] font-extrabold text-indigo-600 leading-none mb-0.5">
+                                                                        시작
+                                                                    </span>
+                                                                )}
                                                                 {status === "PRESENT" ? (
                                                                     <span className="inline-flex w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 items-center justify-center text-xs font-bold border border-emerald-300">
                                                                         ◯
@@ -674,7 +743,7 @@ export default function AttendanceRoster({
                 </div>
             )}
 
-            {ownerEditTarget && role === "OWNER" && (
+            {ownerEditTarget && (role === "OWNER" || role === "INSTRUCTOR") && (
                 <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
                     <form
                         onSubmit={handleSaveOwnerBase}
@@ -684,7 +753,7 @@ export default function AttendanceRoster({
                             <div className="flex items-center gap-2">
                                 <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
                                 <h3 className="text-base font-bold text-slate-900">
-                                    시작일 · 잔여 회차 직접 설정
+                                    강의 시작일 · 잔여 회차 수동 설정 (새로 시작)
                                 </h3>
                             </div>
                             <button
@@ -703,9 +772,23 @@ export default function AttendanceRoster({
                                 <div className="mt-0.5">{ownerEditTarget.subjectName}</div>
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    수강 / 정산 시작일
-                                </label>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="block text-xs font-semibold text-slate-700">
+                                        강의 시작일 (기준 재시작일)
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setOwnerEditTarget({
+                                                ...ownerEditTarget,
+                                                startDate: toYmd(new Date())
+                                            })
+                                        }
+                                        className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5 hover:bg-indigo-100"
+                                    >
+                                        오늘 날짜로 설정
+                                    </button>
+                                </div>
                                 <input
                                     type="date"
                                     required
@@ -721,7 +804,7 @@ export default function AttendanceRoster({
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    현재 잔여 회차 (회)
+                                    시작 잔여 회차 (회)
                                 </label>
                                 <input
                                     type="number"
@@ -735,6 +818,9 @@ export default function AttendanceRoster({
                                     }
                                     className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-bold bg-white text-black"
                                 />
+                                <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+                                    지정한 <strong>강의 시작일</strong>부터 입력한 잔여 회차로 새롭게 다시 시작됩니다. 시작일 이전 출결은 차감되지 않으며, 시작일 당일 및 이후 출석 체크 시 1회씩 자동 차감됩니다.
+                                </p>
                             </div>
                         </div>
                         <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
@@ -751,7 +837,7 @@ export default function AttendanceRoster({
                                 className="inline-flex items-center gap-1 px-4 py-1.5 rounded-md text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50"
                             >
                                 <Save className="w-3.5 h-3.5" />
-                                {savingOwnerBase ? "저장 중..." : "저장"}
+                                {savingOwnerBase ? "저장 중..." : "기준 저장 (새로 시작)"}
                             </button>
                         </div>
                     </form>

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from '@/lib/prisma';
-import { toUtcNoonFromYmd } from '@/lib/attendanceDate';
+import { extractDateYmd, toUtcNoonFromYmd } from '@/lib/attendanceDate';
 import {
     calculateManualBaseCarryOver,
     syncStudentDepositsAndBillings
@@ -161,9 +161,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
             if (enrollments && Array.isArray(enrollments) && enrollments.length > 0) {
                 const existingEnrMap = new Map(student.enrollments.map((e) => [e.id, e]));
-                const now = new Date();
-                const curYear = now.getFullYear();
-                const curMonth = now.getMonth() + 1;
+                const todayYmd = extractDateYmd(new Date());
+                const [curYear, curMonth] = todayYmd.split('-').map(Number);
 
                 for (const enr of enrollments) {
                     const prevEnr = enr.id ? existingEnrMap.get(enr.id) : undefined;
@@ -182,15 +181,24 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                         pausedReason: enr.pausedReason || null,
                     };
 
-                    // 시작일과 잔여(이월) 회차 직접 입력은 대표 원장(OWNER)만 반영
-                    if (role === 'OWNER') {
-                        if (enr.startDate && /^\d{4}-\d{2}-\d{2}/.test(String(enr.startDate).trim())) {
-                            enrData.startDate = toUtcNoonFromYmd(String(enr.startDate).trim().slice(0, 10));
-                        } else if (!prevEnr) {
-                            enrData.startDate = new Date();
-                        }
+                    // 강의 시작일 및 잔여 회차 직접 입력은 대표원장(OWNER) 또는 본인 담당 강사(INSTRUCTOR) 반영
+                    const canSetBase =
+                        role === 'OWNER' ||
+                        (role === 'INSTRUCTOR' &&
+                            (enr.instructorId === currentUser?.id ||
+                                prevEnr?.instructorId === currentUser?.id));
 
-                        if (enr.carryOverAmount !== undefined) {
+                    if (canSetBase) {
+                        const validStartYmd =
+                            enr.startDate && /^\d{4}-\d{2}-\d{2}/.test(String(enr.startDate).trim())
+                                ? String(enr.startDate).trim().slice(0, 10)
+                                : prevEnr?.startDate
+                                ? extractDateYmd(prevEnr.startDate)
+                                : todayYmd;
+
+                        enrData.startDate = toUtcNoonFromYmd(validStartYmd);
+
+                        if (role === 'OWNER' && enr.carryOverAmount !== undefined) {
                             enrData.carryOverAmount = Number(enr.carryOverAmount) || 0;
                         }
 
@@ -201,28 +209,54 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                             !Number.isNaN(Number(enr.remainingSessions))
                         ) {
                             const desiredRem = Math.round(Number(enr.remainingSessions));
-                            enrData.carryOverSessions = Math.max(0, desiredRem);
-                            if (enr.id && enr.id.trim() !== "") {
-                                const manualBase = await calculateManualBaseCarryOver(
-                                    enr.id,
-                                    curYear,
-                                    curMonth,
-                                    desiredRem
-                                );
-                                enrData.settlementBaseYear = curYear;
-                                enrData.settlementBaseMonth = curMonth;
-                                enrData.manualBaseCarryOver = manualBase;
-                            } else {
-                                enrData.settlementBaseYear = curYear;
-                                enrData.settlementBaseMonth = curMonth;
-                                enrData.manualBaseCarryOver = desiredRem;
+                            const [baseYear, baseMonth] = validStartYmd.split('-').map(Number);
+
+                            // 기존과 시작일 또는 잔여회차가 실제로 변경되었거나 신규 등록일 때만 기준 갱신
+                            const prevStartYmd = prevEnr?.startDate
+                                ? extractDateYmd(prevEnr.startDate)
+                                : null;
+                            const startChanged = !prevEnr || prevStartYmd !== validStartYmd;
+                            const remChanged =
+                                !prevEnr ||
+                                prevEnr.manualBaseCarryOver === null ||
+                                prevEnr.carryOverSessions !== Math.max(0, desiredRem);
+
+                            if (startChanged || remChanged || enr.remainingSessions !== undefined) {
+                                enrData.carryOverSessions = Math.max(0, desiredRem);
+                                if (enr.id && enr.id.trim() !== "") {
+                                    // 기존 미납 정산 레코드 정리 후 재계산
+                                    await prisma.monthlyBilling.deleteMany({
+                                        where: {
+                                            enrollmentId: enr.id,
+                                            paidAmount: 0,
+                                            OR: [
+                                                { year: { gt: baseYear } },
+                                                { year: baseYear, month: { gte: baseMonth } }
+                                            ]
+                                        }
+                                    });
+                                    const manualBase = await calculateManualBaseCarryOver(
+                                        enr.id,
+                                        baseYear,
+                                        baseMonth,
+                                        desiredRem,
+                                        validStartYmd
+                                    );
+                                    enrData.settlementBaseYear = baseYear;
+                                    enrData.settlementBaseMonth = baseMonth;
+                                    enrData.manualBaseCarryOver = manualBase;
+                                } else {
+                                    enrData.settlementBaseYear = baseYear;
+                                    enrData.settlementBaseMonth = baseMonth;
+                                    enrData.manualBaseCarryOver = desiredRem;
+                                }
                             }
                         } else if (enr.carryOverSessions !== undefined && !prevEnr) {
                             const initCarry = Math.round(Number(enr.carryOverSessions) || 0);
                             enrData.carryOverSessions = Math.max(0, initCarry);
                         }
                     } else if (!prevEnr) {
-                        enrData.startDate = new Date();
+                        enrData.startDate = toUtcNoonFromYmd(todayYmd);
                     }
 
                     if (enr.id && enr.id.trim() !== "") {

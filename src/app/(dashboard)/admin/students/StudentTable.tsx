@@ -496,7 +496,7 @@ export default function StudentTable({
                                                             >
                                                                 잔여 {rem}회
                                                             </span>
-                                                            {canEdit && currentUserRole === 'OWNER' && (
+                                                            {canEdit && (currentUserRole === 'OWNER' || (currentUserRole === 'INSTRUCTOR' && env.instructorId === currentUserId)) && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() =>
@@ -512,7 +512,7 @@ export default function StudentTable({
                                                                         })
                                                                     }
                                                                     className="ml-0.5 px-1.5 py-0.5 text-[11px] font-semibold rounded bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition-colors"
-                                                                    title="대표 원장 전용: 시작일 및 잔여 회차 직접 입력"
+                                                                    title="강의 시작일 및 잔여 회차 수동 입력 (새로 시작)"
                                                                 >
                                                                     기준입력
                                                                 </button>
@@ -686,7 +686,7 @@ export default function StudentTable({
                                                         >
                                                             잔여 {rem}회
                                                         </span>
-                                                        {canEdit && currentUserRole === 'OWNER' && (
+                                                        {canEdit && (currentUserRole === 'OWNER' || (currentUserRole === 'INSTRUCTOR' && env.instructorId === currentUserId)) && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() =>
@@ -763,8 +763,8 @@ export default function StudentTable({
                 </div>
             )}
 
-            {/* Owner Quick Baseline Modal */}
-            {editingBaseTarget && currentUserRole === 'OWNER' && (
+            {/* Quick Baseline Modal (Owner & Instructor) */}
+            {editingBaseTarget && (currentUserRole === 'OWNER' || currentUserRole === 'INSTRUCTOR') && (
                 <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
                     <form
                         onSubmit={handleSaveOwnerBase}
@@ -774,7 +774,7 @@ export default function StudentTable({
                             <div className="flex items-center gap-2">
                                 <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
                                 <h3 className="font-bold text-slate-900 text-base">
-                                    시작일 · 잔여 회차 직접 설정
+                                    강의 시작일 · 잔여 회차 수동 설정 (새로 시작)
                                 </h3>
                             </div>
                             <button
@@ -796,9 +796,25 @@ export default function StudentTable({
                             </div>
 
                             <div>
-                                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    수강 / 정산 시작일
-                                </label>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="block text-xs font-semibold text-slate-700">
+                                        강의 시작일 (기준 재시작일)
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setEditingBaseTarget({
+                                                ...editingBaseTarget,
+                                                startDate: new Date(Date.now() + 7 * 60 * 60 * 1000)
+                                                    .toISOString()
+                                                    .slice(0, 10)
+                                            })
+                                        }
+                                        className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5 hover:bg-indigo-100"
+                                    >
+                                        오늘 날짜로 설정
+                                    </button>
+                                </div>
                                 <input
                                     type="date"
                                     required
@@ -815,7 +831,7 @@ export default function StudentTable({
 
                             <div>
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    현재 잔여 회차 (회)
+                                    시작 잔여 회차 (회)
                                 </label>
                                 <input
                                     type="number"
@@ -829,8 +845,8 @@ export default function StudentTable({
                                     }
                                     className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-bold bg-white text-black"
                                 />
-                                <p className="mt-1 text-[11px] text-slate-500">
-                                    입력한 잔여 회차를 현재 달 기준으로 고정하며, 이후 출결 체크 시 자동 차감되고 입금 시 충전됩니다.
+                                <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+                                    지정한 <strong>강의 시작일</strong>부터 입력한 잔여 회차로 새롭게 다시 시작됩니다. 시작일 이전 출결은 차감되지 않으며, 시작일 당일 및 이후 출석 시 1회씩 차감됩니다.
                                 </p>
                             </div>
                         </div>
@@ -848,7 +864,7 @@ export default function StudentTable({
                                 className="inline-flex items-center gap-1 px-4 py-1.5 rounded-md text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50"
                             >
                                 <Save className="w-3.5 h-3.5" />
-                                {savingBase ? '저장 중...' : '기준 저장'}
+                                {savingBase ? '저장 중...' : '기준 저장 (새로 시작)'}
                             </button>
                         </div>
                     </form>

@@ -17,6 +17,7 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
     userRole?: string
 }) {
     const isOwner = userRole === 'OWNER';
+    const canSetScheduleBase = userRole === 'OWNER' || userRole === 'INSTRUCTOR';
     const router = useRouter();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -226,12 +227,12 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
                 accountNumber: enr.accountNumber || null,
                 status: enr.status,
                 pausedReason: enr.pausedReason,
-                ...(isOwner
+                ...(canSetScheduleBase
                     ? {
                           startDate: enr.startDate,
                           carryOverSessions: Number(enr.remainingSessions || 0),
                           remainingSessions: Number(enr.remainingSessions || 0),
-                          carryOverAmount: Number(enr.carryOverAmount || 0)
+                          ...(isOwner ? { carryOverAmount: Number(enr.carryOverAmount || 0) } : {})
                       }
                     : {})
             }));
@@ -537,9 +538,9 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium text-slate-700">
-                                        시작 일자 {!isOwner && <span className="text-xs font-normal text-slate-400">(원장 전용)</span>}
+                                        강의 시작일 {!canSetScheduleBase && <span className="text-xs font-normal text-slate-400">(강사·원장 전용)</span>}
                                     </label>
-                                    {isOwner ? (
+                                    {canSetScheduleBase ? (
                                         <input
                                             type="date"
                                             name="startDate"
@@ -555,9 +556,9 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
                                 </div>
                                 <div className="md:col-span-1 lg:col-span-1">
                                     <label className="block text-sm font-medium text-slate-700">
-                                        현재 잔여 회차 {!isOwner && <span className="text-xs font-normal text-slate-400">(조회 전용)</span>}
+                                        시작 잔여 회차 {!canSetScheduleBase && <span className="text-xs font-normal text-slate-400">(조회 전용)</span>}
                                     </label>
-                                    {isOwner ? (
+                                    {canSetScheduleBase ? (
                                         <input
                                             type="number"
                                             name="remainingSessions"

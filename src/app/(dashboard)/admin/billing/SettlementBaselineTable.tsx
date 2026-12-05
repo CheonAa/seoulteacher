@@ -42,7 +42,7 @@ export default function SettlementBaselineTable({
     currentMonth
 }: Props) {
     const router = useRouter();
-    const isOwner = role === 'OWNER' && canEdit;
+    const isOwner = (role === 'OWNER' || role === 'INSTRUCTOR') && canEdit;
 
     const [selectedInstructor, setSelectedInstructor] = useState<string>('ALL');
     const [remFilter, setRemFilter] = useState<'ALL' | 'LOW' | 'MANUAL'>('ALL');
@@ -211,13 +211,13 @@ export default function SettlementBaselineTable({
                     <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
                         <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
                         {isOwner
-                            ? '대표 원장 전용: 월별 정산용 시작일 · 잔여 회차 직접 설정'
+                            ? '강의 시작일 · 잔여 회차 수동 기준 설정 (새로 시작)'
                             : '전체 수강생 시작일 · 현재 잔여 회차 현황 조회'}
                     </h4>
                     <p className="text-xs text-indigo-900/80 leading-relaxed">
                         {isOwner
-                            ? '기준 연월을 선택하고 수강생별 시작일과 현재 잔여 회차를 입력 후 저장하면, 해당 시점부터 이후 출결 차감 및 신규 입금 충전이 월별로 새롭게 자동 정산됩니다.'
-                            : '대표 원장이 설정한 정산 기준과 실시간 입금·출결 내역이 반영된 각 수강생의 현재 잔여 회차입니다.'}
+                            ? '수강생별 강의 시작일과 시작 잔여 회차를 입력 후 저장하면, 해당 강의 시작일부터 선택한 회차로 새롭게 다시 시작되며 이후 출결 차감 및 신규 입금 충전이 실시간 연동됩니다.'
+                            : '설정된 강의 시작일 기준과 실시간 입금·출결 내역이 반영된 각 수강생의 현재 잔여 회차입니다.'}
                     </p>
                 </div>
 

@@ -488,15 +488,22 @@ function collectEnrollmentDepositsForStudent(
 }
 
 /**
- * 대표 원장이 특정 연월(targetYear, targetMonth) 기준으로 원하는 잔여 회차(desiredRemaining)를 입력했을 때,
- * 해당 월의 실제 입금 충전 회차와 출석 회차를 반영하여 저장해야 할 기초 이월값(manualBaseCarryOver)을 산출합니다.
+ * 특정 연월(targetYear, targetMonth) 및 강의 시작일(startDateYmd) 기준으로
+ * 입력한 회차(desiredRemaining)부터 새롭게 시작하도록 기초 이월값(manualBaseCarryOver)을 산출합니다.
+ * - 강의 시작일(startDateYmd)이 주어지면 해당 시작일 당일 및 이후 출결만 차감되도록 기준 회차 자체를 반환합니다.
  */
 export async function calculateManualBaseCarryOver(
     enrollmentId: string,
     targetYear: number,
     targetMonth: number,
-    desiredRemaining: number
+    desiredRemaining: number,
+    startDateYmd?: string | null
 ): Promise<number> {
+    if (startDateYmd && /^\d{4}-\d{2}-\d{2}$/.test(startDateYmd.trim())) {
+        // 강의 시작일부터 desiredRemaining 회차로 새롭게 시작 (시작일 이후 출결·입금은 sync에서 자동 반영)
+        return desiredRemaining;
+    }
+
     const enrollment = await prisma.enrollment.findUnique({
         where: { id: enrollmentId },
         include: {
@@ -597,9 +604,9 @@ export async function syncMultipleStudentsDepositsAndBillings(
         orderBy: [{ depositDate: 'asc' }, { createdAt: 'asc' }]
     });
 
-    const now = new Date();
-    const defaultEndYear = upToYear || now.getFullYear();
-    const defaultEndMonth = upToMonth || now.getMonth() + 1;
+    const todayYmd = extractDateYmd(new Date());
+    const defaultEndYear = upToYear || Number(todayYmd.slice(0, 4));
+    const defaultEndMonth = upToMonth || Number(todayYmd.slice(5, 7));
 
     const affectedEnrollmentIds: string[] = [];
     const newBillingRows: {
@@ -645,6 +652,20 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 ? `${enrollment.settlementBaseYear}-${String(enrollment.settlementBaseMonth).padStart(2, '0')}`
                 : null;
 
+            // 수동 기준 설정 시 강의 시작일(YYYY-MM-DD): 해당 시작일 당일·이후 출결만 새 회차에서 차감
+            const enrollmentStartYmd = enrollment.startDate
+                ? extractDateYmd(enrollment.startDate)
+                : null;
+            const manualStartCutoffYmd =
+                hasManualBase &&
+                enrollmentStartYmd &&
+                manualBaseYm &&
+                enrollmentStartYmd.slice(0, 7) === manualBaseYm
+                    ? enrollmentStartYmd
+                    : manualBaseYm
+                    ? `${manualBaseYm}-01`
+                    : null;
+
             let targetEndYear = defaultEndYear;
             let targetEndMonth = defaultEndMonth;
             if (
@@ -656,9 +677,9 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 targetEndYear = enrollment.settlementBaseYear!;
                 targetEndMonth = enrollment.settlementBaseMonth!;
             }
-            const targetTotalMonths = targetEndYear * 12 + targetEndMonth;
 
             const attendanceByYm = new Map<string, number>();
+            const postBaseAttendanceByYm = new Map<string, number>();
             const seenDays = new Set<string>();
             let firstAttendanceYm = '';
 
@@ -668,6 +689,9 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 seenDays.add(ymd);
                 const ym = ymd.slice(0, 7);
                 attendanceByYm.set(ym, (attendanceByYm.get(ym) || 0) + 1);
+                if (!manualStartCutoffYmd || ymd >= manualStartCutoffYmd) {
+                    postBaseAttendanceByYm.set(ym, (postBaseAttendanceByYm.get(ym) || 0) + 1);
+                }
                 if (!firstAttendanceYm || ym < firstAttendanceYm) {
                     firstAttendanceYm = ym;
                 }
@@ -678,7 +702,17 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 { totalAmount: number; totalSessions: number; latestDate: Date }
             >();
             for (const ed of enrollmentDeposits) {
+                const depYmd = extractDateYmd(ed.depositDate);
                 const ym = `${ed.year}-${String(ed.month).padStart(2, '0')}`;
+                // 수동 시작일·잔여회차 재설정이 있는 경우, 시작일 당일·이전 입금은 이미 수동 잔여회차에 반영된 것으로 간주
+                if (
+                    manualBaseYm &&
+                    manualStartCutoffYmd &&
+                    ym >= manualBaseYm &&
+                    depYmd <= manualStartCutoffYmd
+                ) {
+                    continue;
+                }
                 const addedSessions = estimateSessionsForDeposit(ed.amount, enrollment);
                 const prev = depositByYm.get(ym);
                 if (!prev) {
@@ -702,6 +736,23 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 existingBillingMap.set(ym, b);
             }
 
+            let maxActivityYm = manualBaseYm || '';
+            for (const ym of depositByYm.keys()) {
+                if (ym > maxActivityYm) maxActivityYm = ym;
+            }
+            for (const ym of attendanceByYm.keys()) {
+                if (ym > maxActivityYm) maxActivityYm = ym;
+            }
+
+            // 미래 월 출결이나 입금이 입력된 경우 해당 연월까지 체인을 확장하여 잔여 회차에 즉시 반영
+            const currentTargetYm = `${targetEndYear}-${String(targetEndMonth).padStart(2, '0')}`;
+            if (maxActivityYm && maxActivityYm > currentTargetYm) {
+                const [maxY, maxM] = maxActivityYm.split('-').map(Number);
+                targetEndYear = maxY;
+                targetEndMonth = maxM;
+            }
+            const targetTotalMonths = targetEndYear * 12 + targetEndMonth;
+
             let minYm = `${targetEndYear}-${String(targetEndMonth).padStart(2, '0')}`;
             if (manualBaseYm && manualBaseYm < minYm) minYm = manualBaseYm;
             for (const ym of depositByYm.keys()) {
@@ -712,14 +763,6 @@ export async function syncMultipleStudentsDepositsAndBillings(
             }
             for (const ym of existingBillingMap.keys()) {
                 if (ym < minYm) minYm = ym;
-            }
-
-            let maxActivityYm = manualBaseYm || '';
-            for (const ym of depositByYm.keys()) {
-                if (ym > maxActivityYm) maxActivityYm = ym;
-            }
-            for (const ym of attendanceByYm.keys()) {
-                if (ym > maxActivityYm) maxActivityYm = ym;
             }
 
             let isRecentlyActiveForTarget =
@@ -743,18 +786,24 @@ export async function syncMultipleStudentsDepositsAndBillings(
                 const dbAttendedCount = attendanceByYm.get(ym);
                 const existing = existingBillingMap.get(ym);
 
-                // 대표 원장이 직접 설정한 정산 기준 연월에 도달하면 기초 이월 회차를 기준값으로 재설정
+                // 수동 시작일·잔여회차 기준 설정 연월 이상에서는 시작일 이후 출결만 차감에 반영
                 const isAtOrAfterManualBase = Boolean(manualBaseYm && ym >= manualBaseYm);
                 if (manualBaseYm && ym === manualBaseYm) {
                     runningCarryOver = enrollment.manualBaseCarryOver!;
                 }
+
+                const effectiveDbAttendedCount = isAtOrAfterManualBase
+                    ? postBaseAttendanceByYm.get(ym) ?? 0
+                    : dbAttendedCount;
 
                 const isCurrentTargetMonth = curY === targetEndYear && curM === targetEndMonth;
                 const isPastMonth = !isCurrentTargetMonth;
                 const monthlyStandardSessions = enrollment.targetSessionsMonth || 8;
 
                 let attendedSessions = 0;
-                if (isAtOrAfterManualBase || (firstAttendanceYm && ym >= firstAttendanceYm)) {
+                if (isAtOrAfterManualBase) {
+                    attendedSessions = effectiveDbAttendedCount ?? 0;
+                } else if (firstAttendanceYm && ym >= firstAttendanceYm) {
                     attendedSessions = dbAttendedCount ?? 0;
                 } else if (dbAttendedCount !== undefined && dbAttendedCount > 0) {
                     attendedSessions = dbAttendedCount;

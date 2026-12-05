@@ -48,6 +48,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     const currentMonth = new Date().getMonth() + 1;
     const role = session.user.role;
     const { canEdit } = await getServerMenuPermissions('students', role);
+    const { canEdit: canEditAttendance } = await getServerMenuPermissions('attendance', role);
     const isOwner = role === 'OWNER';
     const isInstructor = role === 'INSTRUCTOR';
 
@@ -249,7 +250,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                                                     </div>
                                                 )}
 
-                                                {isOwner && canEdit && (
+                                                {canEdit && (isOwner || (isInstructor && env.instructorId === session.user.id)) && (
                                                     <OwnerEnrollmentBaseEditor
                                                         enrollmentId={env.id}
                                                         initialStartDate={startDateStr}
@@ -269,7 +270,22 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
                 {/* Right Column: Calendar & Consultation Board */}
                 <div className="lg:col-span-2 space-y-6">
-                    <StudentAttendanceCalendar studentId={student.id} />
+                    <StudentAttendanceCalendar
+                        studentId={student.id}
+                        enrollments={visibleEnrollments.map((env) => {
+                            const chainInfo = chainMapByEnr.get(env.id);
+                            return {
+                                id: env.id,
+                                subjectName: env.subjectName,
+                                instructorName: env.instructor.name,
+                                startDate: env.startDate ? extractDateYmd(env.startDate) : null,
+                                remainingSessions: chainInfo
+                                    ? chainInfo.currentRemainingSessions
+                                    : env.carryOverSessions || 0
+                            };
+                        })}
+                        canEdit={canEditAttendance && (isOwner || role === 'ADMIN' || (isInstructor && visibleEnrollments.length > 0))}
+                    />
                     <StudentConsultationBoard
                         studentId={student.id}
                         currentUserId={session.user.id}
