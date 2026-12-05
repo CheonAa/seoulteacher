@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { SIDEBAR_CONFIG_SETTING_KEY } from "@/lib/menuConfig";
+import { INSTRUCTOR_MANUAL_SETTING_KEY } from "@/lib/instructorManual";
 import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 
 export async function GET() {
@@ -46,11 +47,13 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "저장할 설정 항목이 없습니다." }, { status: 400 });
         }
 
-        // 1. 메뉴·역할별 권한 설정(SIDEBAR_MENU_CONFIG) 변경은 무조건 대표원장(OWNER) 전용
-        const touchesMenuConfig = entries.some(([k]) => k === SIDEBAR_CONFIG_SETTING_KEY);
-        if (touchesMenuConfig && role !== "OWNER") {
+        // 1. 메뉴·역할별 권한 설정(SIDEBAR_MENU_CONFIG) 및 강사 매뉴얼(INSTRUCTOR_MANUAL_CONFIG) 변경은 무조건 대표원장(OWNER) 전용
+        const touchesOwnerOnlyConfig = entries.some(
+            ([k]) => k === SIDEBAR_CONFIG_SETTING_KEY || k === INSTRUCTOR_MANUAL_SETTING_KEY
+        );
+        if (touchesOwnerOnlyConfig && role !== "OWNER") {
             return NextResponse.json(
-                { error: "역할별 메뉴 및 권한 설정은 대표원장만 변경할 수 있습니다." },
+                { error: "권한 설정 및 매뉴얼 편집은 대표원장만 변경할 수 있습니다." },
                 { status: 403 }
             );
         }

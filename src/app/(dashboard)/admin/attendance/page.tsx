@@ -7,6 +7,7 @@ import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import AttendanceRoster from "@/components/AttendanceRoster";
 import AttendanceHeadcount from "@/components/AttendanceHeadcount";
 import AttendanceExcelUploader from "@/components/AttendanceExcelUploader";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -115,8 +116,9 @@ export default async function AdminAttendancePage() {
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         출결 대시보드 (일별 체크 · 잔여 회차)
+                        <ManualHelpButton sectionId="attendance" label="도움말" />
                     </h1>
                     <p className="text-sm text-slate-500 mt-0.5">
                         하루 단위로 학생별 출결을 체크하고 실시간 잔여 회차를 확인합니다.

@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { Loader2, CheckCircle2, XCircle, QrCode, Phone } from "lucide-react";
 import { useMenuPermission } from "@/lib/MenuPermissionContext";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 export default function QRScannerPage() {
     const { canEdit } = useMenuPermission();
@@ -187,7 +188,10 @@ export default function QRScannerPage() {
 
     return (
         <div className="max-w-3xl mx-auto py-8">
-            <h1 className="text-3xl font-bold text-slate-900 mb-6 text-center tracking-tight">출결 스캐너</h1>
+            <div className="flex items-center justify-center gap-2 mb-6">
+                <h1 className="text-3xl font-bold text-slate-900 text-center tracking-tight">출결 스캐너</h1>
+                <ManualHelpButton sectionId="scanner" label="사용법" />
+            </div>
 
             {/* Mode Toggle Tabs */}
             {!successMsg && !loading && (

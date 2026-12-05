@@ -7,6 +7,7 @@ import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import BillingClientTabs from "./BillingClientTabs";
 import { BillingSessionItem } from "./BillingSessionStatusTable";
 import { EnrollmentBaselineItem } from "./SettlementBaselineTable";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 export const dynamic = "force-dynamic";
 
@@ -164,8 +165,9 @@ export default async function BillingPage() {
         <div className="space-y-6">
             <div className="flex items-center justify-between">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         수강료 · 입금대사 및 월별 잔여 회차 정산
+                        <ManualHelpButton sectionId="billing" label="도움말" />
                     </h1>
                     <p className="text-sm text-slate-500 mt-1">
                         월별 정산을 위한 시작일·잔여 회차 기준 설정(대표 원장) 및 신한은행 입금 대사·출결 회차 확인을 통합 관리합니다.

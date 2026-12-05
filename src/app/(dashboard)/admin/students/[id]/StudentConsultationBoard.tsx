@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { MessageSquare, Plus, Clock, Trash2, User } from "lucide-react";
 import { useRouter } from "next/navigation";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 type Consultation = {
     id: string;
@@ -107,9 +108,12 @@ export default function StudentConsultationBoard({
 
     return (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-full">
-            <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center gap-2">
-                <MessageSquare className="w-5 h-5 text-blue-600" />
-                <h2 className="text-lg font-bold text-slate-800">학생 상담 기록</h2>
+            <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <MessageSquare className="w-5 h-5 text-blue-600" />
+                    <h2 className="text-lg font-bold text-slate-800">학생 상담 기록</h2>
+                </div>
+                <ManualHelpButton sectionId="consultations" label="작성 안내" />
             </div>
 
             <div className="p-6 flex flex-col md:flex-row gap-8">

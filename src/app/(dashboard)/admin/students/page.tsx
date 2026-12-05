@@ -6,6 +6,7 @@ import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
 import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import { Users } from "lucide-react";
 import StudentTable from "./StudentTable";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -90,8 +91,9 @@ export default async function AdminStudentsPage() {
         <div className="space-y-6">
             <div className="flex items-center justify-between">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         학생 관리
+                        <ManualHelpButton sectionId="students" label="도움말" />
                     </h1>
                     <p className="text-sm text-slate-500 mt-0.5">
                         수강생별 과목·시작일 및 실시간 잔여 회차를 확인합니다.

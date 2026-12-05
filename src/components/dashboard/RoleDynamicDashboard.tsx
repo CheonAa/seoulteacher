@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import DashboardShuttleSchedule from "@/components/dashboard/DashboardShuttleSchedule";
 import InstructorSalaryChart from "@/components/dashboard/InstructorSalaryChart";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 const MENU_HREF_BY_KEY: Record<MenuKey, (role: StaffRole) => string> = {
     dashboard: (r) => `/${r.toLowerCase()}`,
@@ -285,8 +286,9 @@ export default async function RoleDynamicDashboard({
         <div className="space-y-6 print:space-y-0">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         {roleTitleMap[role]}
+                        <ManualHelpButton sectionId="dashboard" label="화면 안내" />
                     </h1>
                     <p className="text-sm text-slate-500 mt-1">
                         안녕하세요, <strong>{currentUser.name}</strong>님! 설정된 메뉴 권한에 따라 활성화된 요약 지표와 현황 보드가 표시됩니다.

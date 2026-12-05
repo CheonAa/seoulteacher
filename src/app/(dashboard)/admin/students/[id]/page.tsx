@@ -13,6 +13,7 @@ import StudentConsultationBoard from './StudentConsultationBoard';
 import StudentAttendanceCalendar from '@/components/StudentAttendanceCalendar';
 import StudentBillingHistory from './StudentBillingHistory';
 import OwnerEnrollmentBaseEditor from './OwnerEnrollmentBaseEditor';
+import ManualHelpButton from '@/components/manual/ManualHelpButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -164,9 +165,12 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
                     {/* Enrollments Card */}
                     <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-                        <div className="bg-slate-50 border-b border-slate-200 px-5 py-3 flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-indigo-600" />
-                            <h2 className="font-semibold text-slate-800">수강 내역 · 잔여 회차 ({visibleEnrollments.length}과목)</h2>
+                        <div className="bg-slate-50 border-b border-slate-200 px-5 py-3 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <Calendar className="w-4 h-4 text-indigo-600" />
+                                <h2 className="font-semibold text-slate-800">수강 내역 · 잔여 회차 ({visibleEnrollments.length}과목)</h2>
+                            </div>
+                            <ManualHelpButton sectionId="attendance_remaining" />
                         </div>
                         <div className="p-5 space-y-4">
                             {visibleEnrollments.length === 0 ? (

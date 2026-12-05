@@ -16,6 +16,7 @@ import {
 } from "date-fns";
 import { Users, ChevronLeft, ChevronRight, CalendarDays, Check, SlidersHorizontal, Save, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 const getWeekInterval = (date: Date) => ({
     start: startOfWeek(date, { weekStartsOn: 1 }),
@@ -312,6 +313,7 @@ export default function AttendanceRoster({
                         <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                             <CalendarDays className="w-5 h-5 text-blue-600" />
                             일별(하루 단위) 출결 체크 보드
+                            <ManualHelpButton sectionId="attendance" />
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
                             날짜 칸을 클릭하면 하루 단위로 출결이 즉시 저장되며 청구·잔여 회차에 자동 연동됩니다.
@@ -475,9 +477,12 @@ export default function AttendanceRoster({
                                             </th>
                                             <th
                                                 rowSpan={2}
-                                                className="px-2 py-2.5 text-center text-xs font-semibold text-slate-600 border-r border-slate-200 min-w-[82px] bg-slate-100/60"
+                                                className="px-2 py-2.5 text-center text-xs font-semibold text-slate-600 border-r border-slate-200 min-w-[92px] bg-slate-100/60"
                                             >
-                                                잔여회차
+                                                <div className="inline-flex items-center justify-center gap-1">
+                                                    <span>잔여회차</span>
+                                                    <ManualHelpButton sectionId="attendance_remaining" />
+                                                </div>
                                             </th>
                                             {displayDays.map((day) => {
                                                 const dow = getDay(day);

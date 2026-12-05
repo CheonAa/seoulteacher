@@ -7,6 +7,7 @@ import { Bus, Settings2, UploadCloud, Loader2, CheckCircle2, Printer } from "luc
 import clsx from "clsx";
 import { getRoundByTime, TARGET_ROUNDS, ROUND_LABELS } from "@/lib/shuttleUtils";
 import { useMenuPermission } from "@/lib/MenuPermissionContext";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 type ScheduleItem = {
     id: string;
@@ -162,6 +163,7 @@ export default function ShuttlesViewerPage() {
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         <Bus className="w-6 h-6 text-blue-600" />
                         차량 시간표 조회
+                        <ManualHelpButton sectionId="shuttles" label="도움말" />
                     </h1>
                     <p className="mt-1 text-sm text-slate-500">
                         요일별, 차량별 운행 일정 및 탑승 학생 정보를 확인합니다.

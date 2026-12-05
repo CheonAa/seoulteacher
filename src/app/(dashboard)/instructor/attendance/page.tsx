@@ -6,6 +6,7 @@ import { computeEnrollmentBillingChain } from "@/lib/depositBillingSync";
 import { getServerMenuPermissions } from "@/lib/menuConfigServer";
 import AttendanceRoster from "@/components/AttendanceRoster";
 import AttendanceHeadcount from "@/components/AttendanceHeadcount";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
@@ -103,8 +104,9 @@ export default async function InstructorAttendancePage() {
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         내 수업/출결 내역 · 잔여 회차 확인
+                        <ManualHelpButton sectionId="attendance" label="도움말" />
                     </h1>
                     <p className="text-sm text-slate-500 mt-0.5">
                         수강생별 잔여 회차를 확인하고 날짜 칸을 클릭해 하루 단위 출결을 바로 체크할 수 있습니다.

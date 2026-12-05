@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Plus, BookOpen, Edit2, Trash2, Users, User, ArrowRight, Loader2 } from "lucide-react";
 import { useMenuPermission } from "@/lib/MenuPermissionContext";
+import ManualHelpButton from "@/components/manual/ManualHelpButton";
 
 interface Course {
     id: string;
@@ -151,6 +152,7 @@ export default function AdminCoursesPage() {
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         <BookOpen className="w-6 h-6 text-blue-600" />
                         온라인 과정 관리
+                        <ManualHelpButton sectionId="courses" label="도움말" />
                     </h1>
                     <p className="text-slate-500 mt-1">학생들이 수강할 온라인 단과 과정 및 실시간 라이브 클래스를 개설하고 관리합니다.</p>
                 </div>

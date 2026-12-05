@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { getServerMenuPermissions } from '@/lib/menuConfigServer';
 import { Plus, Megaphone, Calendar, Eye, User } from 'lucide-react';
 import { format } from 'date-fns';
+import ManualHelpButton from '@/components/manual/ManualHelpButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +53,7 @@ export default async function NoticesPage({
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
                         <Megaphone className="w-6 h-6 text-blue-600" />
                         공지사항
+                        <ManualHelpButton sectionId="notices" />
                     </h1>
                     <p className="text-slate-500 mt-1">학원 파트너님들을 위한 전체 공지사항입니다.</p>
                 </div>
