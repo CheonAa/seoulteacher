@@ -17,7 +17,8 @@ import {
     BookOpen,
     SlidersHorizontal,
     Eye,
-    BookMarked
+    BookMarked,
+    KeyRound
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import clsx from "clsx";
@@ -45,6 +46,7 @@ import ManualHelpButton from "@/components/manual/ManualHelpButton";
 import ManualHelpPopupModal from "@/components/manual/ManualHelpPopupModal";
 import InstructorManualDrawer from "@/components/manual/InstructorManualDrawer";
 import InstructorManualEditorModal from "@/components/manual/InstructorManualEditorModal";
+import ChangePasswordModal from "@/components/ChangePasswordModal";
 
 function resolveMenuKeyFromPathname(pathname: string): MenuKey | null {
     if (pathname.startsWith("/admin/courses")) return "courses";
@@ -96,6 +98,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const { data: session, status } = useSession();
     const pathname = usePathname();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
     // System Settings State
     const [dashboardLogoUrl, setDashboardLogoUrl] = useState<string | null>(null);
@@ -289,7 +292,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                 })}
                             </nav>
 
-                            {/* 왼쪽 메뉴 하단 고정 영역: 전체 매뉴얼 + (원장 전용) 권한 설정 */}
+                            {/* 왼쪽 메뉴 하단 고정 영역: 전체 매뉴얼 + 비밀번호 변경 + (원장 전용) 권한 설정 */}
                             {isStaff && (
                                 <div className="p-3 border-t border-blue-800 bg-blue-950/60 shrink-0 space-y-2">
                                     <Link
@@ -305,6 +308,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                         <BookMarked className="w-3.5 h-3.5" />
                                         강사 전체 매뉴얼 보기
                                     </Link>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsSidebarOpen(false);
+                                            setIsPasswordModalOpen(true);
+                                        }}
+                                        className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md bg-blue-900/80 hover:bg-blue-800 text-blue-100 transition-colors border border-blue-700"
+                                    >
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                        내 비밀번호 변경
+                                    </button>
 
                                     {role === "OWNER" && (
                                         <Link
@@ -356,6 +371,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                                 {role}
                                             </span>
                                         </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsPasswordModalOpen(true)}
+                                            title="내 비밀번호 변경"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition-colors"
+                                        >
+                                            <KeyRound className="w-3.5 h-3.5 text-blue-600" />
+                                            <span className="hidden sm:inline">비밀번호 변경</span>
+                                        </button>
                                         <HeaderManualToggleButton role={role} />
                                         <button
                                             onClick={() => signOut({ callbackUrl: "/login" })}
@@ -383,10 +407,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     </div>
                 </div>
 
-                {/* 전역 도움말 팝업 · 우측 슬라이드 설명서 · 대표원장 편집 모달 */}
+                {/* 전역 도움말 팝업 · 우측 슬라이드 설명서 · 대표원장 편집 모달 · 본인 비밀번호 변경 모달 */}
                 <ManualHelpPopupModal />
                 <InstructorManualDrawer />
                 <InstructorManualEditorModal />
+                <ChangePasswordModal
+                    isOpen={isPasswordModalOpen}
+                    onClose={() => setIsPasswordModalOpen(false)}
+                    userName={session?.user?.name}
+                    userEmail={session?.user?.email}
+                    userRole={role}
+                />
             </InstructorManualProvider>
         </MenuPermissionProvider>
     );
