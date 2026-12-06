@@ -70,9 +70,10 @@ model Student {
   depositRecords DepositRecord[]
   aliases        StudentAlias[]
 
-  shuttleStatus   String? @default("NOT_BOARDING") // BOARDING, NOT_BOARDING
-  shuttleLocation String? // 차량 탑승지 (ex: Royal City R5)
-  creatorId       String? // Added to track who created this record
+  shuttleStatus    String? @default("NOT_BOARDING") // BOARDING, NOT_BOARDING
+  shuttleLocation  String? // 차량 탑승지 (ex: Royal City R5)
+  enrollmentStatus String  @default("ENROLLED") // ENROLLED(재원), PAUSED(휴원), WITHDRAWN(퇴원)
+  creatorId        String? // Added to track who created this record
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

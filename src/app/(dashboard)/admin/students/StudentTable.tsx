@@ -17,6 +17,7 @@ type StudentData = {
     grade: string | null;
     phone: string | null;
     qrToken: string;
+    enrollmentStatus?: string | null;
     enrollments: {
         id: string;
         instructorId: string;
@@ -25,12 +26,43 @@ type StudentData = {
         feePerSession: number;
         targetSessionsMonth: number;
         depositorName?: string | null;
+        status?: string | null;
         startDate?: string | null;
         remainingSessions?: number;
         hasManualBaseline?: boolean;
     }[];
     creatorId: string | null;
 };
+
+function getNormalizedStudentStatus(raw?: string | null): 'ENROLLED' | 'PAUSED' | 'WITHDRAWN' {
+    if (raw === 'PAUSED') return 'PAUSED';
+    if (raw === 'WITHDRAWN' || raw === 'CLOSED') return 'WITHDRAWN';
+    return 'ENROLLED';
+}
+
+function getStudentStatusLabel(raw?: string | null): string {
+    const st = getNormalizedStudentStatus(raw);
+    if (st === 'PAUSED') return '휴원';
+    if (st === 'WITHDRAWN') return '퇴원';
+    return '재원';
+}
+
+function getStudentDepositors(student: StudentData): string[] {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const enr of student.enrollments || []) {
+        if (!enr.depositorName) continue;
+        for (const part of enr.depositorName.split(',')) {
+            const trimmed = part.trim();
+            const key = trimmed.toLowerCase();
+            if (trimmed && !seen.has(key)) {
+                seen.add(key);
+                list.push(trimmed);
+            }
+        }
+    }
+    return list;
+}
 
 export default function StudentTable({
     initialStudents,
@@ -47,6 +79,7 @@ export default function StudentTable({
 }) {
     const router = useRouter();
     const [searchTerm, setSearchTerm] = useState("");
+    const [statusFilter, setStatusFilter] = useState<"ALL" | "ENROLLED" | "PAUSED" | "WITHDRAWN">("ALL");
     const [selectedQrStudent, setSelectedQrStudent] = useState<StudentData | null>(null);
     const [qrImageUrl, setQrImageUrl] = useState<string>("");
 
@@ -110,10 +143,28 @@ export default function StudentTable({
         }
     }, [selectedQrStudent]);
 
-    const filteredStudents = initialStudents.filter(student =>
-        student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (student.school && student.school.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
+    const statusCounts = {
+        ALL: initialStudents.length,
+        ENROLLED: initialStudents.filter((s) => getNormalizedStudentStatus(s.enrollmentStatus) === "ENROLLED").length,
+        PAUSED: initialStudents.filter((s) => getNormalizedStudentStatus(s.enrollmentStatus) === "PAUSED").length,
+        WITHDRAWN: initialStudents.filter((s) => getNormalizedStudentStatus(s.enrollmentStatus) === "WITHDRAWN").length,
+    };
+
+    const filteredStudents = initialStudents.filter((student) => {
+        if (statusFilter !== "ALL" && getNormalizedStudentStatus(student.enrollmentStatus) !== statusFilter) {
+            return false;
+        }
+        const q = searchTerm.trim().toLowerCase();
+        if (!q) return true;
+        const depositorHit = student.enrollments.some(
+            (e) => e.depositorName && e.depositorName.toLowerCase().includes(q)
+        );
+        return (
+            student.name.toLowerCase().includes(q) ||
+            Boolean(student.school && student.school.toLowerCase().includes(q)) ||
+            depositorHit
+        );
+    });
 
     const handleDelete = async () => {
         if (!studentToDelete) return;
@@ -199,10 +250,12 @@ export default function StudentTable({
 
         const data = filteredStudents.map(student => ({
             "이름": student.name,
+            "재원상태": getStudentStatusLabel(student.enrollmentStatus),
             "학교": student.school || "-",
             "학년": student.grade ? `${student.grade}학년` : "-",
             "성별": student.gender === 'M' ? '남' : student.gender === 'F' ? '여' : "-",
             "연락처": student.phone || "-",
+            "입금자명": Array.from(new Set(student.enrollments.map(e => e.depositorName).filter(Boolean))).join(", ") || "-",
             "출결 QR코드": student.qrToken,
             "수강 과목 요약": student.enrollments.map(e => `${e.subjectName}(${e.instructor.name} / 잔여:${e.remainingSessions ?? 0}회)`).join(", ") || "내역 없음"
         }));
@@ -246,9 +299,11 @@ export default function StudentTable({
 
                 return {
                     "이름": student.name,
+                    "재원상태": getStudentStatusLabel(student.enrollmentStatus),
                     "영문이름": student.englishName || "-",
                     "성별": student.gender === 'M' ? '남' : student.gender === 'F' ? '여' : "-",
                     "연락처": student.phone || "-",
+                    "입금자명": Array.from(new Set((student.enrollments || []).map((e: any) => e.depositorName).filter(Boolean))).join(", ") || "-",
                     "학교": student.school || "-",
                     "학년": student.grade ? `${student.grade}학년` : "-",
                     "셔틀 탑승 정보": student.shuttleStatus === 'BOARDING' ? `탑승 (${student.shuttleLocation || '-'})` : "미탑승",
@@ -352,18 +407,43 @@ export default function StudentTable({
 
     return (
         <div className="flex flex-col w-full">
-            <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div className="relative max-w-sm w-full">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <Search className="h-4 w-4 text-slate-400" />
+            <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+                    <div className="relative sm:w-72 w-full">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <Search className="h-4 w-4 text-slate-400" />
+                        </div>
+                        <input
+                            type="text"
+                            placeholder="이름, 학교명, 입금자명 검색..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-md leading-5 bg-white text-black placeholder-slate-500 focus:outline-none focus:placeholder-slate-400 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out"
+                        />
                     </div>
-                    <input
-                        type="text"
-                        placeholder="이름 또는 학교 이름으로 검색..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-md leading-5 bg-white text-black placeholder-slate-500 focus:outline-none focus:placeholder-slate-400 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 sm:text-sm transition duration-150 ease-in-out"
-                    />
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 shadow-sm self-start sm:self-auto">
+                        {(
+                            [
+                                { id: "ALL", label: `전체 (${statusCounts.ALL})` },
+                                { id: "ENROLLED", label: `재원 (${statusCounts.ENROLLED})` },
+                                { id: "PAUSED", label: `휴원 (${statusCounts.PAUSED})` },
+                                { id: "WITHDRAWN", label: `퇴원 (${statusCounts.WITHDRAWN})` }
+                            ] as const
+                        ).map((tab) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setStatusFilter(tab.id)}
+                                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                                    statusFilter === tab.id
+                                        ? "bg-slate-900 text-white"
+                                        : "text-slate-600 hover:bg-slate-100"
+                                }`}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
                 
                 {(currentUserRole === 'ADMIN' || currentUserRole === 'OWNER') && (
@@ -415,10 +495,10 @@ export default function StudentTable({
                                     />
                                 </th>
                             )}
-                            <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이름</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">이름 / 상태</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">학교 / 학년</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">성별</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">연락처</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">연락처 / 입금자명</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">수강 과목 · 시작일 · 잔여 회차</th>
                             <th className="px-6 py-3 text-center text-xs font-medium text-slate-500 uppercase tracking-wider">QR & 관리</th>
                         </tr>
@@ -446,9 +526,22 @@ export default function StudentTable({
                                         </td>
                                     )}
                                     <td className="px-6 py-4 whitespace-nowrap">
-                                        <Link href={`/admin/students/${student.id}`} className="text-sm font-medium text-blue-600 hover:text-blue-800 hover:underline transition-colors block">
-                                            {student.name}
-                                        </Link>
+                                        <div className="flex items-center gap-1.5">
+                                            <Link href={`/admin/students/${student.id}`} className="text-sm font-medium text-blue-600 hover:text-blue-800 hover:underline transition-colors">
+                                                {student.name}
+                                            </Link>
+                                            <span
+                                                className={`px-1.5 py-0.5 text-[10px] font-bold rounded border ${
+                                                    getNormalizedStudentStatus(student.enrollmentStatus) === 'ENROLLED'
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : getNormalizedStudentStatus(student.enrollmentStatus) === 'PAUSED'
+                                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                          : 'bg-rose-50 text-rose-700 border-rose-200'
+                                                }`}
+                                            >
+                                                {getStudentStatusLabel(student.enrollmentStatus)}
+                                            </span>
+                                        </div>
                                         <div className="text-xs text-slate-400 mt-1 font-mono" title="QR Token Prefix">{student.qrToken.split('-')[0]}***</div>
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap">
@@ -460,11 +553,11 @@ export default function StudentTable({
                                             {student.gender || '-'}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                                        <div className="text-sm text-slate-900">{student.phone || "-"}</div>
-                                        {student.enrollments && student.enrollments.map(e => e.depositorName).filter(Boolean).length > 0 && (
-                                            <div className="text-xs text-blue-600 mt-1">
-                                                입금자: {Array.from(new Set(student.enrollments.map(e => e.depositorName).filter(Boolean))).join(', ')}
+                                    <td className="px-6 py-4 text-sm text-slate-500">
+                                        <div className="text-sm text-slate-900 whitespace-nowrap">{student.phone || "-"}</div>
+                                        {getStudentDepositors(student).length > 0 && (
+                                            <div className="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-100 rounded px-2 py-0.5 mt-1 w-fit max-w-[240px] truncate" title={getStudentDepositors(student).join(', ')}>
+                                                입금자: {getStudentDepositors(student).join(', ')}
                                             </div>
                                         )}
                                     </td>
@@ -590,9 +683,22 @@ export default function StudentTable({
                                             </div>
                                         )}
                                         <div>
-                                            <Link href={`/admin/students/${student.id}`} className="text-base font-bold text-blue-600 hover:text-blue-800 hover:underline">
-                                                {student.name}
-                                            </Link>
+                                            <div className="flex items-center gap-1.5">
+                                                <Link href={`/admin/students/${student.id}`} className="text-base font-bold text-blue-600 hover:text-blue-800 hover:underline">
+                                                    {student.name}
+                                                </Link>
+                                                <span
+                                                    className={`px-1.5 py-0.5 text-[10px] font-bold rounded border ${
+                                                        getNormalizedStudentStatus(student.enrollmentStatus) === 'ENROLLED'
+                                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                            : getNormalizedStudentStatus(student.enrollmentStatus) === 'PAUSED'
+                                                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                                                    }`}
+                                                >
+                                                    {getStudentStatusLabel(student.enrollmentStatus)}
+                                                </span>
+                                            </div>
                                             <div className="text-[11px] text-slate-400 mt-0.5 font-mono" title="QR Token Prefix">
                                                 {student.qrToken.split('-')[0]}***
                                             </div>
@@ -652,9 +758,9 @@ export default function StudentTable({
                                     ) : (
                                         <span className="text-slate-400 text-xs px-1">등록된 연락처 없음</span>
                                     )}
-                                    {student.enrollments && student.enrollments.map(e => e.depositorName).filter(Boolean).length > 0 && (
-                                        <div className="text-xs text-slate-500 bg-slate-50 border border-slate-100 px-2 py-1.5 rounded-md w-fit">
-                                            입금자명: <span className="text-slate-700 font-medium">{Array.from(new Set(student.enrollments.map(e => e.depositorName).filter(Boolean))).join(', ')}</span>
+                                    {getStudentDepositors(student).length > 0 && (
+                                        <div className="text-xs text-slate-500 bg-blue-50/60 border border-blue-100 px-2 py-1.5 rounded-md w-fit">
+                                            입금자명: <span className="text-blue-800 font-semibold">{getStudentDepositors(student).join(', ')}</span>
                                         </div>
                                     )}
                                 </div>

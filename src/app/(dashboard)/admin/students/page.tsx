@@ -63,6 +63,7 @@ export default async function AdminStudentsPage() {
 
         return {
             ...s,
+            enrollmentStatus: (s as any).enrollmentStatus || "ENROLLED",
             enrollments: visibleEnrollments.map((e) => {
                 const chainInfo = computeEnrollmentBillingChain(e, e.monthlyBillings);
                 return {
@@ -73,6 +74,7 @@ export default async function AdminStudentsPage() {
                     feePerSession: e.feePerSession,
                     targetSessionsMonth: e.targetSessionsMonth,
                     depositorName: e.depositorName,
+                    status: e.status,
                     startDate: e.startDate ? extractDateYmd(e.startDate) : null,
                     remainingSessions: chainInfo.currentRemainingSessions,
                     hasManualBaseline: chainInfo.hasManualBaseline

@@ -79,7 +79,23 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
         phone: initialData?.phone || "",
         shuttleStatus: initialData?.shuttleStatus || "NOT_BOARDING",
         shuttleLocation: initialData?.shuttleLocation || "",
+        enrollmentStatus:
+            initialData?.enrollmentStatus === "PAUSED" || initialData?.enrollmentStatus === "WITHDRAWN"
+                ? initialData.enrollmentStatus
+                : "ENROLLED",
     });
+
+    const handleStudentStatusChange = (nextStatus: "ENROLLED" | "PAUSED" | "WITHDRAWN") => {
+        setFormData((prev) => ({ ...prev, enrollmentStatus: nextStatus }));
+        const mappedEnrStatus =
+            nextStatus === "ENROLLED" ? "ACTIVE" : nextStatus === "PAUSED" ? "PAUSED" : "CLOSED";
+        setEnrollments((prev) =>
+            prev.map((enr) => ({
+                ...enr,
+                status: mappedEnrStatus
+            }))
+        );
+    };
 
     const calculateFee = (curriculum: string, period: string, gradeGroup: string, sessions: number) => {
         let fee = 0;
@@ -354,6 +370,55 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
                 </div>
             )}
 
+            {/* 0. 재원 / 휴원 / 퇴원 구분 */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                        재원 / 휴원 / 퇴원 상태
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        강사 · 관리자 · 대표원장이 학생의 현재 재원 여부를 설정할 수 있습니다.
+                    </p>
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1 shadow-sm self-start sm:self-auto">
+                    {(
+                        [
+                            {
+                                value: "ENROLLED",
+                                label: "재원",
+                                activeClass: "bg-emerald-600 text-white shadow-sm"
+                            },
+                            {
+                                value: "PAUSED",
+                                label: "휴원",
+                                activeClass: "bg-amber-500 text-white shadow-sm"
+                            },
+                            {
+                                value: "WITHDRAWN",
+                                label: "퇴원",
+                                activeClass: "bg-rose-600 text-white shadow-sm"
+                            }
+                        ] as const
+                    ).map((opt) => {
+                        const active = formData.enrollmentStatus === opt.value;
+                        return (
+                            <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => handleStudentStatusChange(opt.value)}
+                                className={`px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${
+                                    active
+                                        ? opt.activeClass
+                                        : "text-slate-600 hover:bg-slate-100"
+                                }`}
+                            >
+                                {opt.label}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
             {/* 1. 수강 등록 정보 (Enrollment) - Moved to TOP */}
             <div>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-2 mb-4 gap-2">
@@ -594,6 +659,18 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
                                         />
                                     </div>
                                 )}
+                                <div className="md:col-span-1 lg:col-span-1">
+                                    <label className="block text-sm font-medium text-slate-700">과목 수강 상태</label>
+                                    <select
+                                        value={enr.status || "ACTIVE"}
+                                        onChange={(e) => handleEnrollmentChange(index, "status", e.target.value)}
+                                        className="mt-1 block w-full bg-white text-black border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm font-medium"
+                                    >
+                                        <option value="ACTIVE">재원 (수강중)</option>
+                                        <option value="PAUSED">휴원 (일시중단)</option>
+                                        <option value="CLOSED">퇴원 (수강종료)</option>
+                                    </select>
+                                </div>
                                 <div className="md:col-span-1 lg:col-span-2">
                                     <label className="block text-sm font-medium text-slate-700">입금자명 (예금주)</label>
                                     <input
@@ -601,18 +678,21 @@ export default function StudentForm({ instructors, initialData, isEdit = false, 
                                         name="depositorName"
                                         value={enr.depositorName}
                                         onChange={(e) => handleEnrollmentChange(index, "depositorName", e.target.value)}
-                                        className="mt-1 block w-full bg-white text-slate-900 border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                        placeholder="학생 또는 학부모 이름 (여러 명일 경우 쉼표로 구분. 예: 홍길동,홍파파)"
+                                        className="mt-1 block w-full bg-white text-black border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                                        placeholder="예: SHIM CHAEYEON, 홍파파 (여러 명일 경우 쉼표로 구분)"
                                     />
+                                    <p className="mt-1 text-xs text-slate-500">
+                                        수강료 관리의 <strong>통장 적요 / 입금자명</strong>과 자동 동기화됩니다.
+                                    </p>
                                 </div>
-                                <div className="md:col-span-1 lg:col-span-2">
+                                <div className="md:col-span-1 lg:col-span-1">
                                     <label className="block text-sm font-medium text-slate-700">입금 계좌번호 (가상계좌 7000...)</label>
                                     <input
                                         type="text"
                                         name="accountNumber"
                                         value={enr.accountNumber}
                                         onChange={(e) => handleEnrollmentChange(index, "accountNumber", e.target.value)}
-                                        className="mt-1 block w-full bg-white text-slate-900 border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                                        className="mt-1 block w-full bg-white text-black border border-slate-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
                                         placeholder="700012345678"
                                     />
                                 </div>

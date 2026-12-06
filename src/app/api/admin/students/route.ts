@@ -5,6 +5,10 @@ import { prisma } from '@/lib/prisma';
 import { v4 as uuidv4 } from 'uuid';
 import { extractDateYmd, toUtcNoonFromYmd } from '@/lib/attendanceDate';
 import { syncStudentDepositsAndBillings } from '@/lib/depositBillingSync';
+import {
+    syncStudentDepositorFromDeposits,
+    syncUnmatchedDepositsFromStudentDepositor
+} from '@/lib/syncStudentInstructor';
 import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function POST(req: Request) {
@@ -21,7 +25,23 @@ export async function POST(req: Request) {
         }
 
         const body = await req.json();
-        const { name, englishName, gender, school, grade, phone, parents, shuttleStatus, shuttleLocation, enrollments = [] } = body;
+        const {
+            name,
+            englishName,
+            gender,
+            school,
+            grade,
+            phone,
+            parents,
+            shuttleStatus,
+            shuttleLocation,
+            enrollmentStatus,
+            enrollments = []
+        } = body;
+        const normalizedEnrollmentStatus =
+            enrollmentStatus === 'PAUSED' || enrollmentStatus === 'WITHDRAWN'
+                ? enrollmentStatus
+                : 'ENROLLED';
 
         let creatorId = null;
         const currentUser = await prisma.user.findUnique({
@@ -147,6 +167,7 @@ export async function POST(req: Request) {
                     qrToken: uuidv4(),
                     shuttleStatus: shuttleStatus || "NOT_BOARDING",
                     shuttleLocation: shuttleLocation || null,
+                    enrollmentStatus: normalizedEnrollmentStatus,
                     creatorId,
                     parents: {
                         create: parents && Array.isArray(parents) ? parents.map((p: any) => ({
@@ -169,6 +190,8 @@ export async function POST(req: Request) {
         });
 
         if (student?.id) {
+            await syncUnmatchedDepositsFromStudentDepositor(student.id);
+            await syncStudentDepositorFromDeposits(student.id);
             await syncStudentDepositsAndBillings(student.id, curYear, curMonth);
         }
 

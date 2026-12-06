@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 import { prisma } from '@/lib/prisma';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, User, Phone, MapPin, GraduationCap, Calendar, CreditCard } from 'lucide-react';
+import { ArrowLeft, User, Phone, MapPin, GraduationCap, Calendar, CreditCard, UserCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import Link from 'next/link';
 import { getServerSession } from "next-auth/next";
@@ -13,6 +13,7 @@ import StudentConsultationBoard from './StudentConsultationBoard';
 import StudentAttendanceCalendar from '@/components/StudentAttendanceCalendar';
 import StudentBillingHistory from './StudentBillingHistory';
 import OwnerEnrollmentBaseEditor from './OwnerEnrollmentBaseEditor';
+import StudentStatusSelector from './StudentStatusSelector';
 import ManualHelpButton from '@/components/manual/ManualHelpButton';
 
 export const dynamic = 'force-dynamic';
@@ -47,13 +48,44 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth() + 1;
     const role = session.user.role;
+    const currentUser = session.user.email
+        ? await prisma.user.findUnique({
+              where: { email: session.user.email },
+              select: { id: true }
+          })
+        : null;
+    const currentUserId = currentUser?.id || session.user.id;
+
     const { canEdit } = await getServerMenuPermissions('students', role);
     const { canEdit: canEditAttendance } = await getServerMenuPermissions('attendance', role);
     const isOwner = role === 'OWNER';
     const isInstructor = role === 'INSTRUCTOR';
 
+    const canEditThisStudent =
+        canEdit &&
+        (role === 'OWNER' ||
+            role === 'ADMIN' ||
+            student.creatorId === currentUserId ||
+            student.enrollments.some((e) => e.instructorId === currentUserId));
+
+    const studentEnrollmentStatus: 'ENROLLED' | 'PAUSED' | 'WITHDRAWN' =
+        (student as any).enrollmentStatus === 'PAUSED'
+            ? 'PAUSED'
+            : (student as any).enrollmentStatus === 'WITHDRAWN'
+              ? 'WITHDRAWN'
+              : 'ENROLLED';
+
+    const allStudentDepositors = Array.from(
+        new Set(
+            student.enrollments
+                .flatMap((e) => (e.depositorName ? e.depositorName.split(',') : []))
+                .map((s) => s.trim())
+                .filter(Boolean)
+        )
+    );
+
     const visibleEnrollments = isInstructor
-        ? student.enrollments.filter(e => e.instructorId === session.user.id)
+        ? student.enrollments.filter(e => e.instructorId === currentUserId)
         : student.enrollments;
 
     const enrollmentIds = visibleEnrollments.map(e => e.id);
@@ -101,14 +133,29 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                         <ArrowLeft className="w-5 h-5" />
                     </Link>
                     <div>
-                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+                        <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex flex-wrap items-center gap-2">
                             <span className="text-blue-600">{student.name}</span> 학생 상세 정보
+                            <span
+                                className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                                    studentEnrollmentStatus === 'ENROLLED'
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                        : studentEnrollmentStatus === 'PAUSED'
+                                          ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                          : 'bg-rose-100 text-rose-700 border-rose-200'
+                                }`}
+                            >
+                                {studentEnrollmentStatus === 'ENROLLED'
+                                    ? '재원'
+                                    : studentEnrollmentStatus === 'PAUSED'
+                                      ? '휴원'
+                                      : '퇴원'}
+                            </span>
                         </h1>
-                        <p className="text-slate-500 mt-1 text-sm">학생의 기본 정보, 수강 과목별 잔여 회차 및 상담 기록을 확인합니다.</p>
+                        <p className="text-slate-500 mt-1 text-sm">학생의 기본 정보, 재원 상태, 수강 과목별 잔여 회차 및 상담 기록을 확인합니다.</p>
                     </div>
                 </div>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
-                    {canEdit && (role === 'OWNER' || role === 'ADMIN' || student.creatorId === session.user.id || student.enrollments.some(e => e.instructorId === session.user.id)) && (
+                    {canEditThisStudent && (
                         <Link
                             href={`/admin/students/${student.id}/edit`}
                             className="bg-white w-full sm:w-auto text-center px-4 py-2 border border-slate-300 rounded-md text-sm font-medium text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
@@ -129,6 +176,17 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                             <h2 className="font-semibold text-slate-800">기본 정보</h2>
                         </div>
                         <div className="p-5 space-y-4 text-sm">
+                            <div className="flex items-start gap-3 pb-3 border-b border-slate-100">
+                                <UserCheck className="w-4 h-4 text-emerald-600 mt-1" />
+                                <div className="flex-1">
+                                    <div className="font-medium text-slate-700 mb-1.5">재원 / 휴원 / 퇴원 구분</div>
+                                    <StudentStatusSelector
+                                        studentId={student.id}
+                                        initialStatus={studentEnrollmentStatus}
+                                        canEdit={canEditThisStudent}
+                                    />
+                                </div>
+                            </div>
                             <div className="flex items-start gap-3">
                                 <GraduationCap className="w-4 h-4 text-slate-400 mt-0.5" />
                                 <div>
@@ -149,6 +207,26 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                                                 </div>
                                             ))}
                                         </div>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="flex items-start gap-3">
+                                <CreditCard className="w-4 h-4 text-slate-400 mt-0.5" />
+                                <div>
+                                    <div className="font-medium text-slate-700">입금자명 (예금주)</div>
+                                    {allStudentDepositors.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1 mt-1">
+                                            {allStudentDepositors.map((depName) => (
+                                                <span
+                                                    key={depName}
+                                                    className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded"
+                                                >
+                                                    {depName}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="text-slate-400 text-xs mt-0.5">미등록</div>
                                     )}
                                 </div>
                             </div>
@@ -190,11 +268,31 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
 
                                     return (
                                         <div key={env.id} className="border border-slate-200 rounded-lg p-3 hover:border-blue-300 hover:shadow-sm transition-all relative overflow-hidden">
-                                            <div className={`absolute left-0 top-0 bottom-0 w-1 ${env.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-slate-300'}`}></div>
+                                            <div
+                                                className={`absolute left-0 top-0 bottom-0 w-1 ${
+                                                    env.status === 'ACTIVE'
+                                                        ? 'bg-emerald-500'
+                                                        : env.status === 'PAUSED'
+                                                          ? 'bg-amber-400'
+                                                          : 'bg-rose-400'
+                                                }`}
+                                            ></div>
                                             <div className="flex justify-between items-start mb-2 pl-2">
                                                 <h3 className="font-bold text-slate-800">{env.subjectName}</h3>
-                                                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${env.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
-                                                    {env.status === 'ACTIVE' ? '수강중' : env.status}
+                                                <span
+                                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                                        env.status === 'ACTIVE'
+                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                            : env.status === 'PAUSED'
+                                                              ? 'bg-amber-100 text-amber-800'
+                                                              : 'bg-rose-100 text-rose-700'
+                                                    }`}
+                                                >
+                                                    {env.status === 'ACTIVE'
+                                                        ? '재원 (수강중)'
+                                                        : env.status === 'PAUSED'
+                                                          ? '휴원 (일시중단)'
+                                                          : '퇴원 (종료)'}
                                                 </span>
                                             </div>
                                             <div className="space-y-1.5 pl-2 text-xs">
@@ -250,7 +348,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                                                     </div>
                                                 )}
 
-                                                {canEdit && (isOwner || (isInstructor && env.instructorId === session.user.id)) && (
+                                                {canEdit && (isOwner || (isInstructor && env.instructorId === currentUserId)) && (
                                                     <OwnerEnrollmentBaseEditor
                                                         enrollmentId={env.id}
                                                         initialStartDate={startDateStr}

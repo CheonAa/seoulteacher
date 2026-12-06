@@ -7,6 +7,10 @@ import {
     calculateManualBaseCarryOver,
     syncStudentDepositsAndBillings
 } from '@/lib/depositBillingSync';
+import {
+    syncStudentDepositorFromDeposits,
+    syncUnmatchedDepositsFromStudentDepositor
+} from '@/lib/syncStudentInstructor';
 import { checkServerMenuAccess, checkServerMenuEditAccess } from '@/lib/menuConfigServer';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -79,7 +83,23 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
 
         const body = await req.json();
-        const { name, englishName, gender, school, grade, phone, parents, shuttleStatus, shuttleLocation, enrollments = [] } = body;
+        const {
+            name,
+            englishName,
+            gender,
+            school,
+            grade,
+            phone,
+            parents,
+            shuttleStatus,
+            shuttleLocation,
+            enrollmentStatus,
+            enrollments = []
+        } = body;
+        const normalizedEnrollmentStatus =
+            enrollmentStatus === 'PAUSED' || enrollmentStatus === 'WITHDRAWN' || enrollmentStatus === 'ENROLLED'
+                ? enrollmentStatus
+                : undefined;
 
         // Authorization Rule:
         // OWNER, ADMIN: Can edit anything.
@@ -126,6 +146,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                     phone: phone || null,
                     shuttleStatus: shuttleStatus || "NOT_BOARDING",
                     shuttleLocation: shuttleLocation || null,
+                    ...(normalizedEnrollmentStatus ? { enrollmentStatus: normalizedEnrollmentStatus } : {}),
                 } as any // Bypass strict TS check for new schema fields not yet generated
             });
 
@@ -274,6 +295,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                     }
                 }
 
+                await syncUnmatchedDepositsFromStudentDepositor(id);
+                if (enrollments.some((e: any) => !e.depositorName || !String(e.depositorName).trim())) {
+                    await syncStudentDepositorFromDeposits(id);
+                }
                 await syncStudentDepositsAndBillings(id, curYear, curMonth);
             }
 

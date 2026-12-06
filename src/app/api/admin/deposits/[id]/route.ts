@@ -3,7 +3,10 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
 import { checkServerMenuEditAccess } from '@/lib/menuConfigServer';
-import { syncStudentInstructorFromLatestDeposit } from '@/lib/syncStudentInstructor';
+import {
+    syncStudentDepositorFromDeposits,
+    syncStudentInstructorFromLatestDeposit
+} from '@/lib/syncStudentInstructor';
 import {
     SplitMatchItem,
     ensureStudentAndEnrollment,
@@ -244,6 +247,9 @@ export async function PATCH(
         });
 
         for (const sid of affectedStudentIds) {
+            if (previous.studentId === sid && updated.studentId !== sid) {
+                await syncStudentDepositorFromDeposits(sid, { replaceExisting: true });
+            }
             await syncStudentInstructorFromLatestDeposit(sid);
             await syncStudentDepositsAndBillings(sid);
         }
@@ -296,6 +302,7 @@ export async function DELETE(
         }
 
         for (const sid of affectedIds) {
+            await syncStudentDepositorFromDeposits(sid, { replaceExisting: true });
             await syncStudentInstructorFromLatestDeposit(sid);
             await syncStudentDepositsAndBillings(sid);
         }
