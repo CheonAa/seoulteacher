@@ -4,33 +4,46 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { prisma } from "@/lib/prisma";
 import { checkServerMenuEditAccess } from "@/lib/menuConfigServer";
 import { getRoundByTime, normalizeShuttleTime } from "@/lib/shuttleUtils";
+import { getShuttleColorContext } from "@/lib/shuttleStudentColor";
 
 export async function GET(req: Request) {
     try {
         const { searchParams } = new URL(req.url);
         const dayOfWeek = searchParams.get("dayOfWeek");
         const vehicleName = searchParams.get("vehicleName");
+        const withMeta = searchParams.get("withMeta") === "1";
 
         const where: Record<string, string> = {};
         if (dayOfWeek) where.dayOfWeek = dayOfWeek;
         if (vehicleName) where.vehicleName = vehicleName;
 
-        const schedules = await prisma.shuttleSchedule.findMany({
-            where,
-            include: {
-                instructor: {
-                    select: {
-                        name: true,
-                        color: true
+        const [schedules, colorCtx] = await Promise.all([
+            prisma.shuttleSchedule.findMany({
+                where,
+                include: {
+                    instructor: {
+                        select: {
+                            name: true,
+                            color: true
+                        }
                     }
-                }
-            },
-            orderBy: [
-                { roundIndex: "asc" },
-                { time: "asc" },
-                { createdAt: "asc" }
-            ]
-        });
+                },
+                orderBy: [
+                    { roundIndex: "asc" },
+                    { time: "asc" },
+                    { createdAt: "asc" }
+                ]
+            }),
+            withMeta ? getShuttleColorContext() : Promise.resolve(null)
+        ]);
+
+        if (withMeta && colorCtx) {
+            return NextResponse.json({
+                schedules,
+                instructors: colorCtx.instructors,
+                studentColorMap: colorCtx.studentColorMap
+            });
+        }
 
         return NextResponse.json(schedules);
     } catch (error) {

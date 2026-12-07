@@ -16,13 +16,17 @@ import {
     Trash2,
     X,
     Save,
-    AlertCircle
+    AlertCircle,
+    FileText,
+    Layers
 } from "lucide-react";
 import clsx from "clsx";
 import {
+    getReadableTextColor,
     getRoundByTime,
     getRoundLabels,
     groupShuttleStops,
+    normalizeShuttleStudentKey,
     TARGET_ROUNDS,
     VEHICLE_PHONES
 } from "@/lib/shuttleUtils";
@@ -52,6 +56,13 @@ type InstructorOption = {
     color: string | null;
 };
 
+type StudentColorEntry = {
+    instructorId: string;
+    instructorName: string;
+    color: string;
+    allInstructorIds?: string[];
+};
+
 const DAYS_MAP = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const DAY_TABS = [
     { code: "MON", short: "월", full: "월요일", jsDay: 1 },
@@ -74,27 +85,19 @@ const KOR_DAYS: Record<string, string> = {
 
 const VEHICLES = ["1호 차량", "3호 차량", "5호 차량", "기타 차량"];
 
-// 서울학원 원본 엑셀 색상 팔레트 우선 포함
-const SHUTTLE_COLOR_PALETTE = [
+const EXTRA_COLOR_PALETTE = [
+    { hex: "#FBE5D6", label: "특이사항(살구)" },
+    { hex: "#E2E8F0", label: "기본(회색)" },
     { hex: "#E2F0D9", label: "연두" },
     { hex: "#FFD966", label: "노랑" },
     { hex: "#8FAADC", label: "파랑" },
-    { hex: "#E78DCB", label: "핑크" },
-    { hex: "#B4C7E7", label: "하늘" },
-    { hex: "#FBE5D6", label: "살구" },
-    { hex: "#E2E8F0", label: "기본" },
-    { hex: "#FECACA", label: "연빨강" },
-    { hex: "#E9D5FF", label: "연보라" },
-    { hex: "#A7F3D0", label: "민트" }
+    { hex: "#E78DCB", label: "핑크" }
 ];
 
 export default function ShuttlesViewerPage() {
     const { data: session } = useSession();
     const { canEdit } = useMenuPermission();
-    const role = session?.user?.role || "";
-    const canManage = Boolean(
-        session && (role === "OWNER" || role === "ADMIN" || canEdit("shuttles")) && canEdit("shuttles")
-    );
+    const canManage = Boolean(session && canEdit("shuttles"));
 
     const today = new Date();
     const tzOffset = today.getTimezoneOffset() * 60000;
@@ -114,7 +117,6 @@ export default function ShuttlesViewerPage() {
         const [y, m, d] = selectedDate.split("-").map(Number);
         const base = y && m && d ? new Date(y, m - 1, d) : new Date();
         const curJsDay = base.getDay();
-        // 월(1)~일(0) 같은 주 기준 날짜 이동
         const normCur = curJsDay === 0 ? 7 : curJsDay;
         const normTarget = targetJsDay === 0 ? 7 : targetJsDay;
         const next = new Date(base);
@@ -128,6 +130,7 @@ export default function ShuttlesViewerPage() {
     const [selectedVehicle, setSelectedVehicle] = useState("1호 차량");
     const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
     const [instructors, setInstructors] = useState<InstructorOption[]>([]);
+    const [studentColorMap, setStudentColorMap] = useState<Record<string, StudentColorEntry>>({});
     const [loading, setLoading] = useState(true);
 
     // Excel Upload State
@@ -135,7 +138,7 @@ export default function ShuttlesViewerPage() {
     const [uploadingExcel, setUploadingExcel] = useState(false);
     const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-    // Manual Stop Modal State (생성 및 수정 겸용)
+    // Manual Stop Modal State
     const [manualModal, setManualModal] = useState<{
         mode: "create" | "edit";
         id?: string;
@@ -159,11 +162,19 @@ export default function ShuttlesViewerPage() {
         setLoading(true);
         try {
             const res = await fetch(
-                `/api/shuttles?dayOfWeek=${selectedDay}&vehicleName=${encodeURIComponent(selectedVehicle)}`
+                `/api/shuttles?dayOfWeek=${selectedDay}&vehicleName=${encodeURIComponent(
+                    selectedVehicle
+                )}&withMeta=1`
             );
             if (res.ok) {
                 const data = await res.json();
-                setSchedules(data);
+                if (Array.isArray(data)) {
+                    setSchedules(data);
+                } else {
+                    setSchedules(data.schedules || []);
+                    if (Array.isArray(data.instructors)) setInstructors(data.instructors);
+                    if (data.studentColorMap) setStudentColorMap(data.studentColorMap);
+                }
             }
         } catch (error) {
             console.error("Failed to fetch schedules", error);
@@ -177,19 +188,8 @@ export default function ShuttlesViewerPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedDay, selectedVehicle]);
 
-    useEffect(() => {
-        if (!canManage) return;
-        fetch("/api/admin/instructors")
-            .then((r) => (r.ok ? r.json() : []))
-            .then((data) => {
-                if (Array.isArray(data)) setInstructors(data);
-            })
-            .catch(() => {});
-    }, [canManage]);
-
     const roundLabels = useMemo(() => getRoundLabels(selectedDay), [selectedDay]);
 
-    // 라운드별 그룹핑
     const roundGroups = useMemo(() => {
         const acc: Record<number, { pickUps: ScheduleItem[]; dropOffs: ScheduleItem[] }> = {};
         for (const curr of schedules) {
@@ -209,7 +209,6 @@ export default function ShuttlesViewerPage() {
         return acc;
     }, [schedules, selectedDay]);
 
-    // 자동완성용 기존 정류장 목록
     const knownLocations = useMemo(() => {
         const set = new Set<string>();
         schedules.forEach((s) => {
@@ -224,7 +223,7 @@ export default function ShuttlesViewerPage() {
 
         if (
             !confirm(
-                `"${file.name}" 차량 시간표 파일을 자동 분석하여 현재 양식에 맞춰 반영하시겠습니까?\n(파일에 포함된 요일·차량 시간표가 최신 내용으로 갱신됩니다.)`
+                `"${file.name}" 차량 시간표 파일을 자동 분석하여 현재 양식에 맞춰 반영하시겠습니까?\n(소속 학생별 담당 강사 시간표 색상이 자동으로 일치되어 반영됩니다.)`
             )
         ) {
             e.target.value = "";
@@ -267,6 +266,7 @@ export default function ShuttlesViewerPage() {
         const rl = getRoundLabels(selectedDay)[roundIdx];
         const defaultTime =
             defaultRunType === "PICKUP" ? rl?.pickUp || "15:40" : rl?.dropOff || "17:35";
+        const defaultInst = instructors[0];
         setManualModal({
             mode: "create",
             vehicleName: selectedVehicle,
@@ -275,8 +275,8 @@ export default function ShuttlesViewerPage() {
             time: defaultTime,
             locationName: "",
             students: "",
-            instructorId: "",
-            color: "#E2F0D9"
+            instructorId: defaultInst?.id || "",
+            color: defaultInst?.color || "#E2E8F0"
         });
     };
 
@@ -291,8 +291,30 @@ export default function ShuttlesViewerPage() {
             locationName: item.locationName,
             students: item.students || "",
             instructorId: item.instructorId || "",
-            color: item.color || item.instructor?.color || "#E2E8F0"
+            color: item.instructor?.color || item.color || "#E2E8F0"
         });
+    };
+
+    const handleStudentsInputChange = (val: string) => {
+        if (!manualModal) return;
+        const firstStudent = val.split(",")[0]?.trim() || "";
+        const normKey = normalizeShuttleStudentKey(firstStudent);
+        const baseKey = normalizeShuttleStudentKey(firstStudent.replace(/\s*\d+$/, ""));
+        const matched = studentColorMap[normKey] || studentColorMap[baseKey];
+
+        if (matched) {
+            setManualModal({
+                ...manualModal,
+                students: val,
+                instructorId: matched.instructorId,
+                color: matched.color
+            });
+        } else {
+            setManualModal({
+                ...manualModal,
+                students: val
+            });
+        }
     };
 
     const handleSaveManual = async (e: React.FormEvent) => {
@@ -351,7 +373,9 @@ export default function ShuttlesViewerPage() {
     };
 
     const handleDeleteItem = async (item: ScheduleItem) => {
-        const label = `${item.time} ${item.locationName}${item.students ? ` (${item.students})` : ""}`;
+        const label = `${item.time} ${item.locationName}${
+            item.students ? ` (${item.students})` : ""
+        }`;
         if (!confirm(`[${label}] 운행 일정을 삭제하시겠습니까?`)) return;
 
         try {
@@ -425,7 +449,7 @@ export default function ShuttlesViewerPage() {
                         <ManualHelpButton sectionId="shuttles" label="도움말" />
                     </h1>
                     <p className="mt-1 text-sm text-slate-500">
-                        요일별·호차별 등원(Pick-Up) 및 하원(Drop-Off) 운행 일정과 탑승 학생을 확인합니다.
+                        요일별·호차별 등원(Pick-Up) 및 하원(Drop-Off) 운행 일정과 담당 강사별 학생 색상을 확인합니다.
                     </p>
                 </div>
 
@@ -442,7 +466,7 @@ export default function ShuttlesViewerPage() {
                             type="button"
                             disabled={uploadingExcel}
                             onClick={() => excelInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-md shadow-sm transition disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-md shadow-xs transition disabled:opacity-50"
                         >
                             {uploadingExcel ? (
                                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -455,7 +479,7 @@ export default function ShuttlesViewerPage() {
                         <button
                             type="button"
                             onClick={() => openCreateModal("PICKUP", 1)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md shadow-sm transition"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-md shadow-xs transition"
                         >
                             <Plus className="w-4 h-4" />
                             수동 일정 추가
@@ -463,7 +487,7 @@ export default function ShuttlesViewerPage() {
 
                         <Link
                             href="/admin/shuttles"
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 text-white text-sm font-medium rounded-md hover:bg-slate-700 transition shadow-sm"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 text-white text-sm font-medium rounded-md hover:bg-slate-700 transition shadow-xs"
                         >
                             <Settings2 className="w-4 h-4" />
                             전체 일괄 편집
@@ -499,8 +523,8 @@ export default function ShuttlesViewerPage() {
                 </div>
             )}
 
-            {/* 필터 바: 호차 선택 + 요일 빠른 탭 + 날짜 선택 + A4 인쇄 */}
-            <div className="bg-white p-4 shadow-sm border border-slate-200 rounded-lg space-y-4">
+            {/* 필터 바: 호차 선택 + 요일 빠른 탭 + 날짜 선택 + 다양한 인쇄 옵션 */}
+            <div className="bg-white p-4 shadow-xs border border-slate-200 rounded-lg space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap gap-2">
                         {VEHICLES.map((v) => (
@@ -511,7 +535,7 @@ export default function ShuttlesViewerPage() {
                                 className={clsx(
                                     "px-4 py-2 text-sm font-semibold rounded-full transition-colors",
                                     selectedVehicle === v
-                                        ? "bg-blue-600 text-white shadow-xs"
+                                        ? "bg-blue-600 text-white shadow-2xs"
                                         : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                                 )}
                             >
@@ -520,7 +544,6 @@ export default function ShuttlesViewerPage() {
                         ))}
                     </div>
 
-                    {/* 요일 원클릭 탭 */}
                     <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5">
                         {DAY_TABS.map((d) => (
                             <button
@@ -530,7 +553,7 @@ export default function ShuttlesViewerPage() {
                                 className={clsx(
                                     "px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-bold rounded-md transition-colors",
                                     selectedDay === d.code
-                                        ? "bg-blue-600 text-white shadow-xs"
+                                        ? "bg-blue-600 text-white shadow-2xs"
                                         : "text-slate-600 hover:bg-white hover:text-slate-900"
                                 )}
                             >
@@ -540,32 +563,83 @@ export default function ShuttlesViewerPage() {
                     </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                    <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-700 text-sm whitespace-nowrap">
-                            조회 일자:
-                        </span>
-                        <input
-                            type="date"
-                            name="datePicker"
-                            value={selectedDate}
-                            onChange={(e) => setSelectedDate(e.target.value)}
-                            className="border border-slate-300 rounded px-3 py-1.5 text-sm bg-white text-black focus:ring-2 focus:ring-blue-500 focus:outline-none shadow-xs"
-                        />
+                {/* 날짜 선택 및 3종 인쇄 버튼 바 */}
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-700 text-sm whitespace-nowrap">
+                                조회 일자:
+                            </span>
+                            <input
+                                type="date"
+                                name="datePicker"
+                                value={selectedDate}
+                                onChange={(e) => setSelectedDate(e.target.value)}
+                                className="border border-slate-300 rounded px-3 py-1.5 text-sm bg-white text-black focus:ring-2 focus:ring-blue-500 focus:outline-none shadow-2xs"
+                            />
+                        </div>
+
+                        {/* 강사별 색상 범례 */}
+                        {instructors.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pl-0 sm:pl-2 sm:border-l border-slate-200">
+                                <span className="text-xs font-semibold text-slate-500 mr-0.5">
+                                    강사 색상:
+                                </span>
+                                {instructors.map((inst) => {
+                                    const bg = inst.color || "#E2E8F0";
+                                    return (
+                                        <span
+                                            key={inst.id}
+                                            className="px-2 py-0.5 rounded text-[11px] font-bold border border-black/10"
+                                            style={{
+                                                backgroundColor: bg,
+                                                color: getReadableTextColor(bg)
+                                            }}
+                                        >
+                                            {inst.name}
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        )}
                     </div>
 
-                    <Link
-                        href={`/shuttles/print?date=${selectedDate}`}
-                        target="_blank"
-                        className="inline-flex justify-center items-center px-4 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 text-sm font-bold rounded hover:bg-indigo-100 hover:text-indigo-800 transition shadow-xs"
-                    >
-                        <Printer className="w-4 h-4 mr-2" />
-                        A4 가로 인쇄형 보기 ({KOR_DAYS[selectedDay]})
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                            href={`/shuttles/print?date=${selectedDate}&mode=vehicle_portrait&vehicle=${encodeURIComponent(
+                                selectedVehicle
+                            )}`}
+                            target="_blank"
+                            className="inline-flex justify-center items-center px-3 py-1.5 bg-white border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold rounded-md hover:bg-slate-50 transition shadow-2xs"
+                        >
+                            <FileText className="w-4 h-4 mr-1.5 text-blue-600" />
+                            호차별 A4 세로 인쇄 ({selectedVehicle})
+                        </Link>
+
+                        <Link
+                            href={`/shuttles/print?date=${selectedDate}&mode=day_landscape`}
+                            target="_blank"
+                            className="inline-flex justify-center items-center px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs sm:text-sm font-bold rounded-md hover:bg-indigo-100 transition shadow-2xs"
+                        >
+                            <Printer className="w-4 h-4 mr-1.5" />
+                            요일 통합 A4 가로 ({KOR_DAYS[selectedDay]})
+                        </Link>
+
+                        <Link
+                            href={`/shuttles/print?date=${selectedDate}&mode=all_days_landscape&vehicle=${encodeURIComponent(
+                                selectedVehicle
+                            )}`}
+                            target="_blank"
+                            className="inline-flex justify-center items-center px-3 py-1.5 bg-indigo-600 text-white text-xs sm:text-sm font-bold rounded-md hover:bg-indigo-700 transition shadow-2xs"
+                        >
+                            <Layers className="w-4 h-4 mr-1.5" />
+                            전체 인쇄 (월~토 / 호차별)
+                        </Link>
+                    </div>
                 </div>
             </div>
 
-            {/* 시간표 본문 */}
+            {/* 시간표 본문 (절대 위치 제거 -> 겹침 원천 차단) */}
             <div className="bg-white shadow rounded-lg border border-slate-200 overflow-hidden">
                 <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex flex-col sm:flex-row justify-between items-center text-center sm:text-left gap-2">
                     <h2 className="text-xl font-bold text-blue-900">
@@ -584,7 +658,7 @@ export default function ShuttlesViewerPage() {
                 {loading ? (
                     <div className="p-12 text-center text-slate-500">시간표를 불러오는 중...</div>
                 ) : (
-                    <div className="p-0">
+                    <div>
                         <div className="hidden md:grid grid-cols-2 bg-slate-100 border-b border-slate-300">
                             <div className="p-3 text-center font-bold text-slate-700 border-r border-slate-300">
                                 등원 (Pick-Up)
@@ -597,56 +671,51 @@ export default function ShuttlesViewerPage() {
                         {TARGET_ROUNDS.map((roundIdx, i) => {
                             const round = roundGroups[roundIdx] || { pickUps: [], dropOffs: [] };
                             const label = roundLabels[roundIdx] || { pickUp: "", dropOff: "" };
-                            const groupedPickups = groupShuttleStops(round.pickUps);
-                            const groupedDropoffs = groupShuttleStops(round.dropOffs);
+                            const groupedPickups = groupShuttleStops(
+                                round.pickUps,
+                                "#E2E8F0",
+                                studentColorMap
+                            );
+                            const groupedDropoffs = groupShuttleStops(
+                                round.dropOffs,
+                                "#E2E8F0",
+                                studentColorMap
+                            );
 
                             return (
                                 <div
                                     key={roundIdx}
                                     className={clsx(
-                                        "grid grid-cols-1 md:grid-cols-2 relative",
+                                        "grid grid-cols-1 md:grid-cols-2",
                                         i !== TARGET_ROUNDS.length - 1
                                             ? "border-b border-solid border-slate-300"
                                             : ""
                                     )}
                                 >
-                                    {/* Round Label Tag */}
-                                    <div className="absolute left-1/2 -translate-x-1/2 top-4 bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full z-10 hidden md:block border border-blue-200 shadow-xs">
-                                        {roundIdx}라운드
-                                    </div>
-
                                     {/* Pick Up Column */}
-                                    <div className="p-5 sm:p-6 md:border-r border-slate-300 relative pt-12">
-                                        <div className="absolute top-3.5 left-6 right-16 hidden md:flex items-center justify-between">
-                                            <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded border border-blue-100">
-                                                등원 ({label.pickUp}~)
-                                            </span>
+                                    <div className="p-4 sm:p-5 md:border-r border-slate-300 bg-white">
+                                        {/* 일반 문서 흐름 상단 바: 절대 겹치지 않음 */}
+                                        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3.5 border-b border-slate-100">
+                                            <div className="flex items-center gap-2">
+                                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
+                                                    {roundIdx}라운드
+                                                </span>
+                                                <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded border border-blue-100">
+                                                    등원 ({label.pickUp}~)
+                                                </span>
+                                            </div>
                                             {canManage && (
                                                 <button
                                                     type="button"
                                                     onClick={() => openCreateModal("PICKUP", roundIdx)}
-                                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-50 px-2 py-0.5 rounded border border-blue-200 transition-colors"
+                                                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-blue-700 bg-white hover:bg-blue-50 px-2.5 py-1 rounded border border-blue-200 transition-colors shrink-0"
                                                 >
-                                                    <Plus className="w-3 h-3" /> 등원 추가
-                                                </button>
-                                            )}
-                                        </div>
-                                        <div className="md:hidden flex items-center justify-between font-bold text-blue-700 mb-3 border-b border-slate-200 pb-2 bg-blue-50 px-3 py-1.5 rounded">
-                                            <span>
-                                                {roundIdx}라운드 등원 ({label.pickUp}~)
-                                            </span>
-                                            {canManage && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openCreateModal("PICKUP", roundIdx)}
-                                                    className="inline-flex items-center gap-0.5 text-xs font-semibold bg-white text-blue-700 px-2 py-0.5 rounded border border-blue-200"
-                                                >
-                                                    <Plus className="w-3 h-3" /> 추가
+                                                    <Plus className="w-3.5 h-3.5" /> 등원 추가
                                                 </button>
                                             )}
                                         </div>
 
-                                        <div className="space-y-3.5">
+                                        <div className="space-y-3">
                                             {groupedPickups.length === 0 ? (
                                                 <div className="text-sm text-slate-400 italic py-2">
                                                     승차 일정 없음
@@ -657,7 +726,7 @@ export default function ShuttlesViewerPage() {
                                                         key={group.key}
                                                         className="group/row flex gap-3 items-start text-sm rounded-md px-1.5 py-1 hover:bg-slate-50 transition-colors"
                                                     >
-                                                        <div className="w-12 font-bold text-slate-900 shrink-0 pt-0.5">
+                                                        <div className="w-13 font-bold text-slate-900 shrink-0 pt-0.5">
                                                             {group.time}
                                                         </div>
                                                         <div className="flex-1 font-medium text-slate-800 pt-0.5 break-words">
@@ -667,15 +736,23 @@ export default function ShuttlesViewerPage() {
                                                             {group.students.map((st, sIdx) => (
                                                                 <span
                                                                     key={`${st.name}-${sIdx}`}
-                                                                    className="px-2 py-1 text-xs font-bold text-slate-900 rounded text-center border border-black/5"
-                                                                    style={{ backgroundColor: st.color }}
+                                                                    title={
+                                                                        st.instructorName
+                                                                            ? `${st.name} (${st.instructorName} 강사)`
+                                                                            : st.name
+                                                                    }
+                                                                    className="px-2 py-1 text-xs font-bold rounded text-center border border-black/10 shadow-2xs"
+                                                                    style={{
+                                                                        backgroundColor: st.color,
+                                                                        color: st.textColor
+                                                                    }}
                                                                 >
                                                                     {st.name}
                                                                 </span>
                                                             ))}
                                                         </div>
                                                         {canManage && (
-                                                            <div className="flex flex-col gap-1 shrink-0 opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity">
+                                                            <div className="flex flex-col gap-1 shrink-0 opacity-90 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity">
                                                                 {group.items.map((rawItem) => (
                                                                     <div
                                                                         key={rawItem.id}
@@ -708,37 +785,29 @@ export default function ShuttlesViewerPage() {
                                     </div>
 
                                     {/* Drop Off Column */}
-                                    <div className="p-5 sm:p-6 relative bg-slate-50/50 pt-12">
-                                        <div className="absolute top-3.5 left-16 right-6 hidden md:flex items-center justify-between">
-                                            <span className="text-xs font-bold text-orange-700 bg-orange-50 px-2.5 py-1 rounded border border-orange-100">
-                                                하원 ({label.dropOff}~)
-                                            </span>
+                                    <div className="p-4 sm:p-5 bg-slate-50/50 border-t md:border-t-0 border-slate-200">
+                                        {/* 일반 문서 흐름 상단 바: 절대 겹치지 않음 */}
+                                        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3.5 border-b border-slate-200/80">
+                                            <div className="flex items-center gap-2">
+                                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-orange-100 text-orange-800 border border-orange-200">
+                                                    {roundIdx}라운드
+                                                </span>
+                                                <span className="text-xs font-bold text-orange-700 bg-orange-50 px-2.5 py-1 rounded border border-orange-100">
+                                                    하원 ({label.dropOff}~)
+                                                </span>
+                                            </div>
                                             {canManage && (
                                                 <button
                                                     type="button"
                                                     onClick={() => openCreateModal("DROPOFF", roundIdx)}
-                                                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-orange-700 hover:bg-orange-50 px-2 py-0.5 rounded border border-orange-200 bg-white transition-colors"
+                                                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-orange-700 bg-white hover:bg-orange-50 px-2.5 py-1 rounded border border-orange-200 transition-colors shrink-0"
                                                 >
-                                                    <Plus className="w-3 h-3" /> 하원 추가
-                                                </button>
-                                            )}
-                                        </div>
-                                        <div className="md:hidden flex items-center justify-between font-bold text-orange-700 mb-3 border-b border-slate-200 pb-2 mt-2 bg-orange-50 px-3 py-1.5 rounded">
-                                            <span>
-                                                {roundIdx}라운드 하원 ({label.dropOff}~)
-                                            </span>
-                                            {canManage && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openCreateModal("DROPOFF", roundIdx)}
-                                                    className="inline-flex items-center gap-0.5 text-xs font-semibold bg-white text-orange-700 px-2 py-0.5 rounded border border-orange-200"
-                                                >
-                                                    <Plus className="w-3 h-3" /> 추가
+                                                    <Plus className="w-3.5 h-3.5" /> 하원 추가
                                                 </button>
                                             )}
                                         </div>
 
-                                        <div className="space-y-3.5">
+                                        <div className="space-y-3">
                                             {groupedDropoffs.length === 0 ? (
                                                 <div className="text-sm text-slate-400 italic py-2">
                                                     하차 일정 없음
@@ -749,7 +818,7 @@ export default function ShuttlesViewerPage() {
                                                         key={group.key}
                                                         className="group/row flex gap-3 items-start text-sm rounded-md px-1.5 py-1 hover:bg-white transition-colors"
                                                     >
-                                                        <div className="w-12 font-bold text-slate-900 shrink-0 pt-0.5">
+                                                        <div className="w-13 font-bold text-slate-900 shrink-0 pt-0.5">
                                                             {group.time}
                                                         </div>
                                                         <div className="flex-1 font-medium text-slate-800 pt-0.5 break-words">
@@ -759,15 +828,23 @@ export default function ShuttlesViewerPage() {
                                                             {group.students.map((st, sIdx) => (
                                                                 <span
                                                                     key={`${st.name}-${sIdx}`}
-                                                                    className="px-2 py-1 text-xs font-bold text-slate-900 rounded text-center border border-black/5"
-                                                                    style={{ backgroundColor: st.color }}
+                                                                    title={
+                                                                        st.instructorName
+                                                                            ? `${st.name} (${st.instructorName} 강사)`
+                                                                            : st.name
+                                                                    }
+                                                                    className="px-2 py-1 text-xs font-bold rounded text-center border border-black/10 shadow-2xs"
+                                                                    style={{
+                                                                        backgroundColor: st.color,
+                                                                        color: st.textColor
+                                                                    }}
                                                                 >
                                                                     {st.name}
                                                                 </span>
                                                             ))}
                                                         </div>
                                                         {canManage && (
-                                                            <div className="flex flex-col gap-1 shrink-0 opacity-80 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity">
+                                                            <div className="flex flex-col gap-1 shrink-0 opacity-90 sm:opacity-0 sm:group-hover/row:opacity-100 transition-opacity">
                                                                 {group.items.map((rawItem) => (
                                                                     <div
                                                                         key={rawItem.id}
@@ -807,7 +884,7 @@ export default function ShuttlesViewerPage() {
 
             {/* 노선도 이미지 변경 (관리자 / 대표원장) */}
             {canManage && (
-                <div className="bg-white p-6 shadow-sm border border-slate-200 rounded-lg mt-8 mb-8">
+                <div className="bg-white p-6 shadow-xs border border-slate-200 rounded-lg mt-8 mb-8">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                         <div>
                             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -832,7 +909,7 @@ export default function ShuttlesViewerPage() {
                             <label
                                 htmlFor="map-upload"
                                 className={clsx(
-                                    "inline-flex items-center gap-2 px-4 py-2 border border-slate-300 rounded-md shadow-xs text-sm font-medium bg-white text-slate-700 hover:bg-slate-50 cursor-pointer transition",
+                                    "inline-flex items-center gap-2 px-4 py-2 border border-slate-300 rounded-md shadow-2xs text-sm font-medium bg-white text-slate-700 hover:bg-slate-50 cursor-pointer transition",
                                     uploadingMap ? "opacity-50 cursor-not-allowed" : ""
                                 )}
                             >
@@ -864,7 +941,7 @@ export default function ShuttlesViewerPage() {
                 </div>
             )}
 
-            {/* 수동 일정 추가 / 수정 모달 (관리자 · 대표원장 전용) */}
+            {/* 수동 일정 추가 / 수정 모달 */}
             {manualModal && canManage && (
                 <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
                     <form
@@ -1016,64 +1093,93 @@ export default function ShuttlesViewerPage() {
 
                             <div>
                                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                                    탑승 학생명 (여러 명은 쉼표로 구분)
+                                    탑승 학생명 (입력 시 소속 강사 색상이 자동 적용됩니다)
                                 </label>
                                 <input
                                     type="text"
                                     value={manualModal.students}
-                                    onChange={(e) =>
-                                        setManualModal({ ...manualModal, students: e.target.value })
-                                    }
-                                    placeholder="예: 박소윤, 이송현 (정류장만 표시할 경우 비워둘 수 있음)"
-                                    className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-semibold text-black"
-                                    style={{ backgroundColor: manualModal.color || "#FFFFFF" }}
+                                    onChange={(e) => handleStudentsInputChange(e.target.value)}
+                                    placeholder="예: 임현준, 박준영 (여러 명은 쉼표로 구분)"
+                                    className="block w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-bold bg-white text-black"
                                 />
+                                {manualModal.students.trim() && (
+                                    <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+                                        <span>미리보기:</span>
+                                        <span
+                                            className="px-2 py-0.5 rounded font-bold border border-black/10"
+                                            style={{
+                                                backgroundColor: manualModal.color || "#E2E8F0",
+                                                color: getReadableTextColor(manualModal.color)
+                                            }}
+                                        >
+                                            {manualModal.students.split(",")[0]?.trim()}
+                                        </span>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <label className="block text-xs font-semibold text-slate-700">
-                                        학생 이름표 배경 색상 (강사 구분)
-                                    </label>
-                                    {instructors.length > 0 && (
-                                        <select
-                                            value={manualModal.instructorId}
-                                            onChange={(e) => {
-                                                const instId = e.target.value;
-                                                const inst = instructors.find((i) => i.id === instId);
-                                                setManualModal({
-                                                    ...manualModal,
-                                                    instructorId: instId,
-                                                    color: inst?.color || manualModal.color
-                                                });
-                                            }}
-                                            className="text-xs border border-slate-300 rounded px-2 py-1 bg-white text-black"
-                                        >
-                                            <option value="">강사 색상 직접 선택</option>
-                                            {instructors.map((inst) => (
-                                                <option key={inst.id} value={inst.id}>
-                                                    {inst.name} 강사
-                                                </option>
-                                            ))}
-                                        </select>
-                                    )}
-                                </div>
+                                <label className="block text-xs font-semibold text-slate-700">
+                                    담당 강사 / 이름표 색상 선택
+                                </label>
 
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    {SHUTTLE_COLOR_PALETTE.map((c) => (
+                                {instructors.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {instructors.map((inst) => {
+                                            const bg = inst.color || "#E2E8F0";
+                                            const isSelected = manualModal.instructorId === inst.id;
+                                            return (
+                                                <button
+                                                    key={inst.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setManualModal({
+                                                            ...manualModal,
+                                                            instructorId: inst.id,
+                                                            color: bg
+                                                        })
+                                                    }
+                                                    className={clsx(
+                                                        "px-2.5 py-1 rounded text-xs font-bold border transition-all",
+                                                        isSelected
+                                                            ? "ring-2 ring-blue-600 border-blue-600 scale-105"
+                                                            : "border-black/15 opacity-85 hover:opacity-100"
+                                                    )}
+                                                    style={{
+                                                        backgroundColor: bg,
+                                                        color: getReadableTextColor(bg)
+                                                    }}
+                                                >
+                                                    {inst.name}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                    {EXTRA_COLOR_PALETTE.map((c) => (
                                         <button
                                             key={c.hex}
                                             type="button"
                                             onClick={() =>
-                                                setManualModal({ ...manualModal, color: c.hex })
+                                                setManualModal({
+                                                    ...manualModal,
+                                                    instructorId: "",
+                                                    color: c.hex
+                                                })
                                             }
                                             className={clsx(
-                                                "px-2.5 py-1 rounded text-xs font-bold text-slate-800 border transition-all",
-                                                manualModal.color?.toUpperCase() === c.hex
-                                                    ? "ring-2 ring-blue-600 border-blue-600 scale-105"
-                                                    : "border-slate-300 hover:border-slate-400"
+                                                "px-2 py-0.5 rounded text-[11px] font-bold border transition-all",
+                                                !manualModal.instructorId &&
+                                                    manualModal.color?.toUpperCase() === c.hex
+                                                    ? "ring-2 ring-blue-600 border-blue-600"
+                                                    : "border-slate-300"
                                             )}
-                                            style={{ backgroundColor: c.hex }}
+                                            style={{
+                                                backgroundColor: c.hex,
+                                                color: getReadableTextColor(c.hex)
+                                            }}
                                         >
                                             {c.label}
                                         </button>
@@ -1082,7 +1188,11 @@ export default function ShuttlesViewerPage() {
                                         type="color"
                                         value={manualModal.color || "#E2E8F0"}
                                         onChange={(e) =>
-                                            setManualModal({ ...manualModal, color: e.target.value })
+                                            setManualModal({
+                                                ...manualModal,
+                                                instructorId: "",
+                                                color: e.target.value
+                                            })
                                         }
                                         title="사용자 지정 색상"
                                         className="w-8 h-7 rounded border border-slate-300 cursor-pointer bg-white p-0.5"

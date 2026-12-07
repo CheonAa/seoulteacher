@@ -1,5 +1,10 @@
 import * as xlsx from "xlsx";
-import { getRoundByTime, normalizeShuttleTime } from "@/lib/shuttleUtils";
+import {
+    getRoundByTime,
+    normalizeShuttleStudentKey,
+    normalizeShuttleTime
+} from "@/lib/shuttleUtils";
+import { inferInstructorHintFromExcelColor } from "@/lib/shuttleStudentColor";
 
 export interface ParsedShuttleRecord {
     vehicleName: string;
@@ -129,32 +134,76 @@ export function parseShuttleWorkbookBuffer(
         cellDates: false
     });
 
-    const studentMap = new Map<string, StudentInstructorRef>();
+    const studentCandidates = new Map<string, StudentInstructorRef[]>();
     for (const st of studentRefs) {
-        studentMap.set(normalizeStudentKey(st.name), st);
+        const fullKey = normalizeShuttleStudentKey(st.name);
+        const baseKey = normalizeShuttleStudentKey(st.name.replace(/_.*$/, ""));
+        const pushKey = (k: string) => {
+            if (!k) return;
+            const arr = studentCandidates.get(k) || [];
+            if (!arr.some((x) => x.instructorId === st.instructorId)) {
+                arr.push(st);
+                studentCandidates.set(k, arr);
+            }
+        };
+        pushKey(fullKey);
+        if (baseKey !== fullKey) pushKey(baseKey);
     }
 
     const resolveStudentMeta = (
         studentName: string | null,
         cellColor: string | null
     ): { instructorId: string | null; color: string } => {
-        let matchedInstId: string | null = null;
-        let matchedInstColor: string | null = null;
+        const excelInstHint = inferInstructorHintFromExcelColor(cellColor, instructors);
 
         if (studentName) {
             const firstStudent = studentName.split(",")[0]?.trim() || "";
-            const ref =
-                studentMap.get(normalizeStudentKey(firstStudent)) ||
-                studentMap.get(normalizeStudentKey(firstStudent.replace(/\s*\d+$/, "")));
-            if (ref) {
-                matchedInstId = ref.instructorId;
-                matchedInstColor = ref.instructorColor;
+            const normKey = normalizeShuttleStudentKey(firstStudent);
+            const strippedKey = normalizeShuttleStudentKey(firstStudent.replace(/\s*\d+$/, ""));
+            const cands =
+                studentCandidates.get(normKey) ||
+                studentCandidates.get(strippedKey) ||
+                [];
+
+            if (cands.length === 1 && cands[0].instructorColor) {
+                // 소속 강사가 명확한 재원생: 강사의 시간표 색상(User.color)을 최우선 적용!
+                return {
+                    instructorId: cands[0].instructorId,
+                    color: cands[0].instructorColor
+                };
+            }
+
+            if (cands.length > 1) {
+                // 복수 과목 수강생(예: 영어 + 수학): 엑셀 셀 색상 힌트와 일치하는 담당 강사 우선 선택
+                if (excelInstHint) {
+                    const matchedCand = cands.find((c) => c.instructorId === excelInstHint.id);
+                    if (matchedCand && matchedCand.instructorColor) {
+                        return {
+                            instructorId: matchedCand.instructorId,
+                            color: matchedCand.instructorColor
+                        };
+                    }
+                }
+                if (cands[0].instructorColor) {
+                    return {
+                        instructorId: cands[0].instructorId,
+                        color: cands[0].instructorColor
+                    };
+                }
             }
         }
 
+        // 미등록 학생이어도 엑셀 셀 배경색이 특정 강사 색상 키(#FFD966 -> 강용구 등)에 해당하면 해당 강사의 시간표 색상으로 통일
+        if (excelInstHint) {
+            return {
+                instructorId: excelInstHint.id,
+                color: excelInstHint.color
+            };
+        }
+
         return {
-            instructorId: matchedInstId,
-            color: cellColor || matchedInstColor || "#E2E8F0"
+            instructorId: null,
+            color: cellColor || "#E2E8F0"
         };
     };
 

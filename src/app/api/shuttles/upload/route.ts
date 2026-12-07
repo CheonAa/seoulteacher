@@ -44,18 +44,19 @@ export async function POST(req: Request) {
                             instructorId: true,
                             instructor: { select: { color: true } }
                         },
-                        orderBy: { createdAt: "desc" },
-                        take: 1
+                        orderBy: { createdAt: "desc" }
                     }
                 }
             })
         ]);
 
-        const studentRefs: StudentInstructorRef[] = students.map((s) => ({
-            name: s.name,
-            instructorId: s.enrollments[0]?.instructorId || null,
-            instructorColor: s.enrollments[0]?.instructor?.color || null
-        }));
+        const studentRefs: StudentInstructorRef[] = students.flatMap((s) =>
+            s.enrollments.map((enr) => ({
+                name: s.name,
+                instructorId: enr.instructorId || null,
+                instructorColor: enr.instructor?.color || null
+            }))
+        );
 
         const parsed = parseShuttleWorkbookBuffer(buffer, instructors, studentRefs);
 

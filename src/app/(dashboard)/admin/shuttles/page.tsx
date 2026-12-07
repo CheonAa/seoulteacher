@@ -5,7 +5,13 @@ import { Save, Plus, Trash2, ArrowLeft, Bus, Upload, Download, Loader2 } from "l
 import Link from "next/link";
 import clsx from "clsx";
 import * as xlsx from "xlsx";
-import { getRoundByTime, getRoundLabels, TARGET_ROUNDS } from "@/lib/shuttleUtils";
+import {
+    getReadableTextColor,
+    getRoundByTime,
+    getRoundLabels,
+    normalizeShuttleStudentKey,
+    TARGET_ROUNDS
+} from "@/lib/shuttleUtils";
 import { useMenuPermission } from "@/lib/MenuPermissionContext";
 
 type ScheduleItem = {
@@ -60,6 +66,9 @@ export default function AdminShuttlePage() {
     const [instructors, setInstructors] = useState<
         { id: string; name: string; color: string | null }[]
     >([]);
+    const [studentColorMap, setStudentColorMap] = useState<
+        Record<string, { instructorId: string; color: string }>
+    >({});
     const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
     const [isDirty, setIsDirty] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -86,15 +95,19 @@ export default function AdminShuttlePage() {
         setLoading(true);
         try {
             const res = await fetch(
-                `/api/shuttles?dayOfWeek=${selectedDay}&vehicleName=${encodeURIComponent(selectedVehicle)}`
+                `/api/shuttles?dayOfWeek=${selectedDay}&vehicleName=${encodeURIComponent(selectedVehicle)}&withMeta=1`
             );
             if (res.ok) {
-                const data = await res.json();
-                const mapped = data.map(
+                const payload = await res.json();
+                const list = Array.isArray(payload) ? payload : payload.schedules || [];
+                if (!Array.isArray(payload) && payload.studentColorMap) {
+                    setStudentColorMap(payload.studentColorMap);
+                }
+                const mapped = list.map(
                     (d: ScheduleItem & { instructor?: { color: string | null } }) => ({
                         ...d,
                         students: d.students || "",
-                        color: d.color || d.instructor?.color || "#E2E8F0"
+                        color: d.instructor?.color || d.color || "#E2E8F0"
                     })
                 );
                 setSchedules(mapped);
@@ -325,6 +338,17 @@ export default function AdminShuttlePage() {
                 );
             }
 
+            if (field === "students" && typeof value === "string" && !updated.instructorId) {
+                const firstName = value.split(",")[0]?.trim() || "";
+                const matched =
+                    studentColorMap[normalizeShuttleStudentKey(firstName)] ||
+                    studentColorMap[normalizeShuttleStudentKey(firstName.replace(/\s*\d+$/, ""))];
+                if (matched) {
+                    updated.instructorId = matched.instructorId;
+                    updated.color = matched.color;
+                }
+            }
+
             if (field === "instructorId" && value) {
                 const inst = instructors.find((i) => i.id === value);
                 if (inst && inst.color) {
@@ -436,8 +460,11 @@ export default function AdminShuttlePage() {
                                 placeholder="탑승 학생명 (예: 진소율, 윤재희)"
                                 value={item.students}
                                 onChange={(e) => updateStop(globalIdx, "students", e.target.value)}
-                                className="flex-1 min-w-[140px] border border-slate-300 rounded px-2.5 py-1.5 text-black font-semibold focus:ring-1 focus:ring-blue-500 outline-none"
-                                style={{ backgroundColor: item.color }}
+                                className="flex-1 min-w-[140px] border border-slate-300 rounded px-2.5 py-1.5 font-semibold focus:ring-1 focus:ring-blue-500 outline-none placeholder:opacity-75"
+                                style={{
+                                    backgroundColor: item.color,
+                                    color: getReadableTextColor(item.color)
+                                }}
                             />
 
                             {editable && (

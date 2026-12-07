@@ -113,6 +113,8 @@ export const getRoundByTime = (
 export interface GroupedStopStudent {
     name: string;
     color: string;
+    textColor: string;
+    instructorName?: string | null;
     scheduleId?: string;
 }
 
@@ -125,8 +127,30 @@ export interface GroupedShuttleStop<T> {
 }
 
 /**
+ * 배경 HEX 색상(#RRGGBB)의 명도를 계산하여 어두운 배경(#0f753b, #405da0 등)에는 흰색(#FFFFFF),
+ * 밝은 배경(#fbff00, #58adee, 파스텔톤 등)에는 진한 검정/슬레이트(#0F172A) 글자색을 반환합니다.
+ */
+export function getReadableTextColor(bgHex?: string | null): string {
+    if (!bgHex || bgHex === "transparent") return "#0F172A";
+    const clean = bgHex.trim().replace(/^#/, "");
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "#0F172A";
+
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+
+    // YIQ 명도 공식
+    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+    return yiq < 150 ? "#FFFFFF" : "#0F172A";
+}
+
+export function normalizeShuttleStudentKey(name: string): string {
+    return name.replace(/[\s_]+/g, "").toLowerCase();
+}
+
+/**
  * 동일 시간 + 동일 정류장(locationName) 항목을 하나의 정류장 행으로 묶되,
- * 학생별 고유 배경색(강사 구분 색상)은 각각 그대로 유지합니다.
+ * 학생별 소속 강사 시간표 색상(studentColorMap 우선 적용)을 정확히 일치시켜 반환합니다.
  */
 export function groupShuttleStops<
     T extends {
@@ -134,10 +158,18 @@ export function groupShuttleStops<
         time: string;
         locationName: string;
         students: string | null;
+        instructorId?: string | null;
         color?: string | null;
-        instructor?: { color: string | null } | null;
+        instructor?: { name?: string; color: string | null } | null;
     }
->(stops: T[], defaultColor = "#E2E8F0"): GroupedShuttleStop<T>[] {
+>(
+    stops: T[],
+    defaultColor = "#E2E8F0",
+    studentColorMap?: Record<
+        string,
+        { color: string; instructorName?: string; allInstructorIds?: string[] }
+    >
+): GroupedShuttleStop<T>[] {
     const sorted = [...stops].sort((a, b) => a.time.localeCompare(b.time));
     const groups: GroupedShuttleStop<T>[] = [];
 
@@ -146,16 +178,42 @@ export function groupShuttleStops<
         const existing = groups.find(
             (g) => g.time === stop.time && g.locationName.trim() === cleanLoc
         );
-        const bg = stop.color || stop.instructor?.color || defaultColor;
+        const fallbackBg = stop.instructor?.color || stop.color || defaultColor;
         const studentList: GroupedStopStudent[] = (stop.students || "")
             .split(",")
             .map((s) => s.trim())
             .filter(Boolean)
-            .map((name) => ({
-                name,
-                color: bg,
-                scheduleId: stop.id
-            }));
+            .map((name) => {
+                const normKey = normalizeShuttleStudentKey(name);
+                const baseKey = normalizeShuttleStudentKey(name.replace(/\s*\d+$/, ""));
+                const matched =
+                    studentColorMap?.[normKey] || studentColorMap?.[baseKey] || null;
+
+                let finalColor = fallbackBg;
+                let finalInstName = stop.instructor?.name || null;
+
+                if (
+                    stop.instructorId &&
+                    stop.instructor?.color &&
+                    (!matched ||
+                        !matched.allInstructorIds ||
+                        matched.allInstructorIds.includes(stop.instructorId))
+                ) {
+                    finalColor = stop.instructor.color;
+                    finalInstName = stop.instructor.name || finalInstName;
+                } else if (matched?.color) {
+                    finalColor = matched.color;
+                    finalInstName = matched.instructorName || finalInstName;
+                }
+
+                return {
+                    name,
+                    color: finalColor,
+                    textColor: getReadableTextColor(finalColor),
+                    instructorName: finalInstName,
+                    scheduleId: stop.id
+                };
+            });
 
         if (existing) {
             existing.items.push(stop);
