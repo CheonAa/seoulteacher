@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Bus, Clock } from "lucide-react";
 import clsx from "clsx";
 import Link from "next/link";
-import { getRoundByTime, TARGET_ROUNDS, ROUND_LABELS } from "@/lib/shuttleUtils";
+import { getRoundByTime, getRoundLabels, TARGET_ROUNDS } from "@/lib/shuttleUtils";
 
 type ScheduleItem = {
     id: string;
@@ -76,7 +76,7 @@ export default function DashboardShuttleSchedule() {
             acc[curr.vehicleName] = { 1: { pickUps: [], dropOffs: [] }, 2: { pickUps: [], dropOffs: [] }, 3: { pickUps: [], dropOffs: [] }, 4: { pickUps: [], dropOffs: [] } };
         }
         
-        const rIndex = getRoundByTime(curr.time, curr.runType);
+        const rIndex = getRoundByTime(curr.time, curr.runType, selectedDay, curr.roundIndex);
 
         if (curr.runType === "PICKUP") acc[curr.vehicleName][rIndex].pickUps.push(curr);
         else acc[curr.vehicleName][rIndex].dropOffs.push(curr);
@@ -208,7 +208,7 @@ export default function DashboardShuttleSchedule() {
                             <div className="divide-y divide-slate-100">
                                         {TARGET_ROUNDS.map((roundIdx) => {
                                             const round = roundsData[roundIdx] || { pickUps: [], dropOffs: [] };
-                                            const label = ROUND_LABELS[roundIdx];
+                                            const label = getRoundLabels(selectedDay)[roundIdx];
                                             const groupedPickups = groupStops(round.pickUps);
                                             const groupedDropoffs = groupStops(round.dropOffs);
 
