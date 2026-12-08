@@ -144,11 +144,13 @@ export async function POST(req: Request) {
 
                 if (existingStudent) {
                     // Check authorization for INSTRUCTOR
-                    if (role === 'INSTRUCTOR') {
+                    if ((role as string) === 'INSTRUCTOR') {
                         const isCreator = existingStudent.creatorId === creatorId;
-                        const isAssigned = await tx.enrollment.findFirst({
-                            where: { studentId: existingStudent.id, instructorId: creatorId }
-                        });
+                        const isAssigned = creatorId
+                            ? await tx.enrollment.findFirst({
+                                  where: { studentId: existingStudent.id, instructorId: creatorId }
+                              })
+                            : null;
                         if (!isCreator && !isAssigned) {
                             throw new Error(`담당 중인 학생이 아니거나 등록 권한이 없습니다: ${existingStudent.name}`);
                         }

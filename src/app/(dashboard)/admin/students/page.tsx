@@ -30,11 +30,16 @@ export default async function AdminStudentsPage() {
 
     if (role === "INSTRUCTOR" && currentUser) {
         studentWhereClause = {
-            enrollments: {
-                some: {
-                    instructorId: currentUser.id
+            OR: [
+                { creatorId: currentUser.id },
+                {
+                    enrollments: {
+                        some: {
+                            instructorId: currentUser.id
+                        }
+                    }
                 }
-            }
+            ]
         };
     }
 
@@ -63,6 +68,9 @@ export default async function AdminStudentsPage() {
 
         return {
             ...s,
+            englishName: s.englishName,
+            shuttleStatus: s.shuttleStatus || "NOT_BOARDING",
+            shuttleLocation: s.shuttleLocation,
             enrollmentStatus: (s as any).enrollmentStatus || "ENROLLED",
             enrollments: visibleEnrollments.map((e) => {
                 const chainInfo = computeEnrollmentBillingChain(e, e.monthlyBillings);
@@ -70,6 +78,9 @@ export default async function AdminStudentsPage() {
                     id: e.id,
                     instructorId: e.instructorId,
                     subjectName: e.subjectName,
+                    curriculum: e.curriculum || "KOREAN",
+                    period: e.period || "SEMESTER",
+                    gradeGroup: e.gradeGroup || "ELEM",
                     instructor: e.instructor,
                     feePerSession: e.feePerSession,
                     targetSessionsMonth: e.targetSessionsMonth,
@@ -84,7 +95,9 @@ export default async function AdminStudentsPage() {
     });
 
     const instructors = await prisma.user.findMany({
-        where: { role: "INSTRUCTOR" },
+        where: {
+            OR: [{ role: "INSTRUCTOR" }, { enrollments: { some: {} } }]
+        },
         select: { id: true, name: true },
         orderBy: { name: "asc" }
     });
