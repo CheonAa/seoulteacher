@@ -668,11 +668,11 @@ export default function PrintScheduleClient() {
                                                     <div className="flex-1 font-bold text-slate-900 leading-snug break-words">
                                                         {group.locationName}
                                                     </div>
-                                                    <div className="shrink-0 flex flex-wrap justify-end gap-1 max-w-[115px]">
+                                                    <div className="shrink-0 flex flex-col items-end gap-1">
                                                         {group.students.map((st, sIdx) => (
                                                             <span
                                                                 key={`p-pu-${sIdx}`}
-                                                                className="px-2 py-0.5 rounded-[3px] text-[11px] font-bold leading-tight whitespace-nowrap min-w-[46px] text-center border border-black/10"
+                                                                className="px-2 py-0.5 rounded-[3px] text-[10.5px] font-bold leading-tight whitespace-nowrap min-w-[52px] text-center border border-black/10"
                                                                 style={{
                                                                     backgroundColor:
                                                                         st.color !== "transparent"
@@ -711,11 +711,11 @@ export default function PrintScheduleClient() {
                                                     <div className="flex-1 font-bold text-slate-900 leading-snug break-words">
                                                         {group.locationName}
                                                     </div>
-                                                    <div className="shrink-0 flex flex-wrap justify-end gap-1 max-w-[115px]">
+                                                    <div className="shrink-0 flex flex-col items-end gap-1">
                                                         {group.students.map((st, sIdx) => (
                                                             <span
                                                                 key={`p-do-${sIdx}`}
-                                                                className="px-2 py-0.5 rounded-[3px] text-[11px] font-bold leading-tight whitespace-nowrap min-w-[46px] text-center border border-black/10"
+                                                                className="px-2 py-0.5 rounded-[3px] text-[10.5px] font-bold leading-tight whitespace-nowrap min-w-[52px] text-center border border-black/10"
                                                                 style={{
                                                                     backgroundColor:
                                                                         st.color !== "transparent"
