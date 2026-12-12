@@ -4,6 +4,7 @@ import { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Plus, Trash2, Edit2, FileText, Video, Radio, Calendar, Download, Paperclip, Save, Loader2, UploadCloud } from "lucide-react";
+import CourseThumbnailUploader from "@/components/courses/CourseThumbnailUploader";
 
 interface Attachment {
     id?: string;
@@ -104,7 +105,7 @@ export default function CourseEditPage({ params }: { params: Promise<{ id: strin
                 body: JSON.stringify({
                     title: courseTitle,
                     description: courseDesc,
-                    thumbnailUrl: courseThumbnail
+                    thumbnailUrl: courseThumbnail || null
                 })
             });
 
@@ -347,15 +348,11 @@ export default function CourseEditPage({ params }: { params: Promise<{ id: strin
                             />
                         </div>
 
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-slate-500">썸네일 이미지 URL</label>
-                            <input
-                                type="url"
-                                value={courseThumbnail}
-                                onChange={(e) => setCourseThumbnail(e.target.value)}
-                                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-950 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
-                            />
-                        </div>
+                        <CourseThumbnailUploader
+                            value={courseThumbnail}
+                            onChange={setCourseThumbnail}
+                            label="대표 썸네일 이미지"
+                        />
 
                         <button
                             onClick={handleSaveCourseMeta}

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Plus, BookOpen, Edit2, Trash2, Users, User, ArrowRight, Loader2 } from "lucide-react";
 import { useMenuPermission } from "@/lib/MenuPermissionContext";
 import ManualHelpButton from "@/components/manual/ManualHelpButton";
+import CourseThumbnailUploader from "@/components/courses/CourseThumbnailUploader";
 
 interface Course {
     id: string;
@@ -270,7 +271,7 @@ export default function AdminCoursesPage() {
             {/* Create Course Modal */}
             {isCreateModalOpen && (
                 <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="bg-white rounded-xl shadow-xl max-w-md w-full border border-slate-200 overflow-hidden">
+                    <div className="bg-white rounded-xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto border border-slate-200">
                         <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
                             <h3 className="font-bold text-slate-900 text-lg">새 온라인 강좌 생성</h3>
                             <button
@@ -310,16 +311,11 @@ export default function AdminCoursesPage() {
                                 />
                             </div>
 
-                            <div className="space-y-1.5">
-                                <label className="text-sm font-bold text-slate-700 block">대표 썸네일 URL (선택)</label>
-                                <input
-                                    type="url"
-                                    placeholder="https://example.com/thumbnail.png"
-                                    value={thumbnailUrl}
-                                    onChange={(e) => setThumbnailUrl(e.target.value)}
-                                    className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-slate-950 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
-                                />
-                            </div>
+                            <CourseThumbnailUploader
+                                value={thumbnailUrl}
+                                onChange={setThumbnailUrl}
+                                label="대표 썸네일 이미지 (선택)"
+                            />
 
                             {/* Instructor assign (Visible for Owner/Admin only, Instructors are auto-assigned) */}
                             {(role === "OWNER" || role === "ADMIN") && (

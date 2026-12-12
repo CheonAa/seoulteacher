@@ -37,6 +37,9 @@ export async function POST(req: Request) {
 
         const formData = await req.formData();
         const files = formData.getAll("files") as File[];
+        const requestedFolder = String(formData.get("folder") || "notices").trim().toLowerCase();
+        const ALLOWED_FOLDERS = new Set(["notices", "courses"]);
+        const targetFolder = ALLOWED_FOLDERS.has(requestedFolder) ? requestedFolder : "notices";
 
         if (!files || files.length === 0) {
             return NextResponse.json({ error: "파일이 없습니다." }, { status: 400 });
@@ -49,7 +52,7 @@ export async function POST(req: Request) {
             );
         }
 
-        const uploadDir = path.join(process.cwd(), "public", "uploads", "notices");
+        const uploadDir = path.join(process.cwd(), "public", "uploads", targetFolder);
         const uploadedFiles: { name: string; url: string }[] = [];
 
         const ALLOWED_EXTENSIONS = new Set(Object.keys(EXT_TO_MIME));
@@ -83,12 +86,12 @@ export async function POST(req: Request) {
             const filePath = path.join(uploadDir, uniqueFilename);
 
             try {
-                // 로컬/전용 서버 환경: public/uploads/notices 에 직접 저장
+                // 로컬/전용 서버 환경: public/uploads/<targetFolder> 에 직접 저장
                 await mkdir(uploadDir, { recursive: true });
                 await writeFile(filePath, buffer);
                 uploadedFiles.push({
                     name: file.name,
-                    url: `/uploads/notices/${uniqueFilename}`
+                    url: `/uploads/${targetFolder}/${uniqueFilename}`
                 });
             } catch {
                 // Vercel 서버리스 등 읽기 전용 파일시스템(EROFS) 환경 폴백: DB 안전 저장용 Data URL 반환

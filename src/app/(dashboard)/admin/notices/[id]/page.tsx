@@ -8,6 +8,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { getServerMenuPermissions } from '@/lib/menuConfigServer';
 import DeleteNoticeButton from './DeleteNoticeButton';
+import NoticeImageCarousel from '@/components/notices/NoticeImageCarousel';
+import { extractNoticeImages, stripImagesFromNoticeHtml } from '@/lib/noticeImages';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +37,17 @@ export default async function NoticeDetailPage({ params }: { params: Promise<{ i
     if (!notice) {
         return notFound();
     }
+
+    const noticeImages = extractNoticeImages(
+        notice.content,
+        notice.attachments,
+        notice.title
+    );
+    const hasInlineImg = /<img\b/i.test(notice.content);
+    const useCarousel = noticeImages.length >= 2 || (noticeImages.length === 1 && !hasInlineImg);
+    const bodyHtml = noticeImages.length >= 2
+        ? stripImagesFromNoticeHtml(notice.content)
+        : notice.content;
 
     return (
         <div className="space-y-6 max-w-4xl mx-auto">
@@ -89,12 +102,26 @@ export default async function NoticeDetailPage({ params }: { params: Promise<{ i
                     </div>
                 </div>
 
+                {/* Multi-Image Carousel (or Image Attachment Preview) */}
+                {useCarousel && (
+                    <div className="px-6 pt-6">
+                        <NoticeImageCarousel
+                            images={noticeImages}
+                            variant="detail"
+                            autoPlay={true}
+                            intervalMs={4500}
+                        />
+                    </div>
+                )}
+
                 {/* Rich Text React-Quill Output Content */}
                 {/* Important: we use dangerouslySetInnerHTML safely because only OWNER/ADMIN can write notices */}
-                <div
-                    className="px-6 py-8 min-h-[300px] prose prose-slate max-w-none text-slate-900 prose-img:max-w-full prose-img:h-auto prose-img:rounded-md"
-                    dangerouslySetInnerHTML={{ __html: notice.content }}
-                />
+                {(!useCarousel || bodyHtml.length > 0) && (
+                    <div
+                        className={`px-6 py-8 ${useCarousel ? 'min-h-[120px]' : 'min-h-[300px]'} prose prose-slate max-w-none text-slate-900 prose-img:max-w-full prose-img:h-auto prose-img:rounded-md`}
+                        dangerouslySetInnerHTML={{ __html: bodyHtml }}
+                    />
+                )}
 
                 {/* Attachments Section */}
                 {notice.attachments && notice.attachments.length > 0 && (

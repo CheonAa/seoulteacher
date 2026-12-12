@@ -2,10 +2,12 @@ import { prisma } from "@/lib/prisma";
 import { format } from "date-fns";
 import { ArrowRight, Calendar, Eye, Megaphone } from "lucide-react";
 import Link from "next/link";
+import NoticeImageCarousel from "@/components/notices/NoticeImageCarousel";
+import { extractNoticeImages, type NoticeImageItem } from "@/lib/noticeImages";
 
 interface FeaturedNoticeItem {
     notice: any;
-    imageUrl: string;
+    images: NoticeImageItem[];
 }
 
 export default async function FeaturedNotice() {
@@ -18,25 +20,17 @@ export default async function FeaturedNotice() {
 
     const featuredNotices: FeaturedNoticeItem[] = [];
 
-    // 공지사항 중 이미지가 있는 최대 2개의 공지사항을 찾음
+    // 공지사항 중 이미지가 있는 최대 2개의 공지사항을 찾음 (본문 + 첨부파일 이미지 전체 추출)
     for (const notice of recentNotices) {
         if (featuredNotices.length >= 2) break;
 
-        // 1. 첨부파일 중 이미지 매칭 (파일 URL 확장자, 원본 파일명 확장자, 또는 data:image URL 지원)
-        const imgAtt = notice.attachments.find(att => 
-            /\.(jpeg|jpg|gif|png|webp|svg)$/i.test(att.url) ||
-            /\.(jpeg|jpg|gif|png|webp|svg)$/i.test(att.name) ||
-            att.url.startsWith('data:image/')
+        const images = extractNoticeImages(
+            notice.content,
+            notice.attachments,
+            notice.title
         );
-        if (imgAtt) {
-            featuredNotices.push({ notice, imageUrl: imgAtt.url });
-            continue;
-        }
-        // 2. 에디터 본문 내용 중 <img> 태그 매칭
-        const imgMatch = notice.content.match(/<img[^>]+src="([^">]+)"/);
-        if (imgMatch) {
-            featuredNotices.push({ notice, imageUrl: imgMatch[1] });
-            continue;
+        if (images.length > 0) {
+            featuredNotices.push({ notice, images });
         }
     }
 
@@ -64,7 +58,7 @@ export default async function FeaturedNotice() {
 
                 {/* Grid Layout */}
                 <div className={`grid grid-cols-1 gap-10 ${featuredNotices.length === 2 ? 'md:grid-cols-2' : 'max-w-3xl mx-auto'}`}>
-                    {featuredNotices.map(({ notice, imageUrl }) => {
+                    {featuredNotices.map(({ notice, images }) => {
                         // 본문 내용 요약본 추출 (HTML 태그 제거 및 HTML 엔티티 디코딩)
                         const plainText = notice.content
                             .replace(/<[^>]*>/g, ' ')
@@ -86,23 +80,15 @@ export default async function FeaturedNotice() {
                         return (
                             <div key={notice.id} className="bg-white rounded-3xl overflow-hidden border border-slate-200/60 shadow-md hover:shadow-xl transition-all duration-300 flex flex-col group">
                                 
-                                {/* Poster Image container */}
-                                <Link 
-                                    href={`/admin/notices/${notice.id}`} 
-                                    className="block overflow-hidden bg-slate-50 flex items-center justify-center h-[320px] md:h-[480px] border-b border-slate-100 relative"
-                                >
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img 
-                                        src={imageUrl} 
-                                        alt={notice.title}
-                                        className="max-w-full max-h-full object-contain group-hover:scale-[1.01] transition-transform duration-500 ease-out"
-                                    />
-                                    {notice.isImportant && (
-                                        <span className="absolute top-4 left-4 inline-flex bg-red-600 text-white text-[11px] font-black px-2.5 py-1 rounded-md shadow-md uppercase tracking-wider">
-                                            필독
-                                        </span>
-                                    )}
-                                </Link>
+                                {/* Poster Image Slider container */}
+                                <NoticeImageCarousel
+                                    images={images}
+                                    variant="card"
+                                    href={`/admin/notices/${notice.id}`}
+                                    isImportant={notice.isImportant}
+                                    autoPlay={true}
+                                    intervalMs={4000}
+                                />
 
                                 {/* Content Details */}
                                 <div className="p-6 md:p-8 flex-1 flex flex-col justify-between space-y-4">
